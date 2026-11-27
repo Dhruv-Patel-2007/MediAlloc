@@ -46,9 +46,14 @@ def benchmark_throughput(
     dqn_steps: int = 500,
     ppo_steps: int = 512,
     seed: int = 123,
+    E_S_rounded_override: float | None = None,
 ) -> dict[str, Any]:
     """Benchmark raw environment, DQN, and MaskablePPO throughput (steps/sec)."""
-    factory = resolve_env_factory(env_factory, reward_id=reward_id)
+    factory = resolve_env_factory(
+        env_factory,
+        reward_id=reward_id,
+        E_S_rounded_override=E_S_rounded_override,
+    )
     rng = np.random.default_rng(seed)
 
     # 1. Raw environment steps/sec
@@ -142,10 +147,13 @@ def _train_single_run(
     env_factory: Callable[..., gym.Env] | None = None,
     validation_scenarios: list[dict[str, Any] | int] | None = None,
     validation_manifest_path: str | Path = "data/scenario_manifests/validation_manifest.json",
+    test_manifest_path: str | Path = "data/scenario_manifests/test_manifest.json",
+    scenarios_config_path: str | Path = "configs/scenarios.yaml",
     freeze_record_path: str | Path = "results/freeze_record.json",
     output_root: str | Path = "models",
     log_root: str | Path = "results/logs",
     tensorboard_log: str | None = None,
+    E_S_rounded_override: float | None = None,
     allow_unfrozen: bool = False,
 ) -> dict[str, Any]:
     wave_budget = config.get(f"episode_budget_wave{wave}")
@@ -177,8 +185,11 @@ def _train_single_run(
                 output_dir=output_dir,
                 log_dir=log_dir,
                 freeze_record_path=str(freeze_record_path),
+                scenarios_config_path=str(scenarios_config_path),
                 validation_manifest_path=str(validation_manifest_path),
+                test_manifest_path=str(test_manifest_path),
                 tensorboard_log=tb_dir,
+                E_S_rounded_override=E_S_rounded_override,
                 allow_unfrozen=allow_unfrozen,
             ),
             dqn_cfg=dqn_cfg,
@@ -204,8 +215,11 @@ def _train_single_run(
                 output_dir=output_dir,
                 log_dir=log_dir,
                 freeze_record_path=str(freeze_record_path),
+                scenarios_config_path=str(scenarios_config_path),
                 validation_manifest_path=str(validation_manifest_path),
+                test_manifest_path=str(test_manifest_path),
                 tensorboard_log=tb_dir,
+                E_S_rounded_override=E_S_rounded_override,
                 allow_unfrozen=allow_unfrozen,
             ),
             ppo_cfg=ppo_cfg,
@@ -227,10 +241,13 @@ def run_wave(
     env_factory: Callable[..., gym.Env] | None = None,
     validation_scenarios: list[dict[str, Any] | int] | None = None,
     validation_manifest_path: str | Path = "data/scenario_manifests/validation_manifest.json",
+    test_manifest_path: str | Path = "data/scenario_manifests/test_manifest.json",
+    scenarios_config_path: str | Path = "configs/scenarios.yaml",
     freeze_record_path: str | Path = "results/freeze_record.json",
     output_root: str | Path = "models",
     log_root: str | Path = "results/logs",
     tensorboard_log: str | None = None,
+    E_S_rounded_override: float | None = None,
     allow_unfrozen: bool = False,
 ) -> list[dict[str, Any]]:
     """Execute Wave 1 (Exp A/R1), Wave 2 (Exp A/R2+R3), or Wave 3 (Exp B/R1)."""
@@ -259,10 +276,13 @@ def run_wave(
                         env_factory=env_factory,
                         validation_scenarios=validation_scenarios,
                         validation_manifest_path=validation_manifest_path,
+                        test_manifest_path=test_manifest_path,
+                        scenarios_config_path=scenarios_config_path,
                         freeze_record_path=freeze_record_path,
                         output_root=output_root,
                         log_root=log_root,
                         tensorboard_log=tensorboard_log,
+                        E_S_rounded_override=E_S_rounded_override,
                         allow_unfrozen=allow_unfrozen,
                     )
                 )
@@ -282,10 +302,13 @@ def run_wave(
                         env_factory=env_factory,
                         validation_scenarios=validation_scenarios,
                         validation_manifest_path=validation_manifest_path,
+                        test_manifest_path=test_manifest_path,
+                        scenarios_config_path=scenarios_config_path,
                         freeze_record_path=freeze_record_path,
                         output_root=output_root,
                         log_root=log_root,
                         tensorboard_log=tensorboard_log,
+                        E_S_rounded_override=E_S_rounded_override,
                         allow_unfrozen=allow_unfrozen,
                     )
                 )
@@ -304,10 +327,13 @@ def run_wave(
                     env_factory=env_factory,
                     validation_scenarios=validation_scenarios,
                     validation_manifest_path=validation_manifest_path,
+                    test_manifest_path=test_manifest_path,
+                    scenarios_config_path=scenarios_config_path,
                     freeze_record_path=freeze_record_path,
                     output_root=output_root,
                     log_root=log_root,
                     tensorboard_log=tensorboard_log,
+                    E_S_rounded_override=E_S_rounded_override,
                     allow_unfrozen=allow_unfrozen,
                 )
             )
@@ -326,10 +352,13 @@ def main() -> None:
     parser.add_argument("--selected-algorithm", choices=["dqn", "ppo"], default="ppo")
     parser.add_argument("--seeds", type=int, nargs="+")
     parser.add_argument("--val-manifest", default="data/scenario_manifests/validation_manifest.json")
+    parser.add_argument("--test-manifest", default="data/scenario_manifests/test_manifest.json")
+    parser.add_argument("--scenarios-config", default="configs/scenarios.yaml")
     parser.add_argument("--freeze-record", default="results/freeze_record.json")
     parser.add_argument("--output-root", default="models")
     parser.add_argument("--log-root", default="results/logs")
     parser.add_argument("--tb-log", default=None, help="Optional TensorBoard log directory.")
+    parser.add_argument("--e-s-rounded-override", type=float, default=None, help="Smoke-test only E[S_rounded] override.")
     parser.add_argument("--allow-unfrozen", action="store_true")
     args = parser.parse_args()
 
@@ -338,6 +367,7 @@ def main() -> None:
             env_steps=args.benchmark_steps,
             dqn_steps=min(args.benchmark_steps, 500),
             ppo_steps=min(args.benchmark_steps, 512),
+            E_S_rounded_override=args.e_s_rounded_override,
         )
         print(json.dumps(bench, indent=2))
         if args.wave is None:
@@ -353,10 +383,13 @@ def main() -> None:
         selected_algorithm=args.selected_algorithm,
         seeds=args.seeds,
         validation_manifest_path=args.val_manifest,
+        test_manifest_path=args.test_manifest,
+        scenarios_config_path=args.scenarios_config,
         freeze_record_path=args.freeze_record,
         output_root=args.output_root,
         log_root=args.log_root,
         tensorboard_log=args.tb_log,
+        E_S_rounded_override=args.e_s_rounded_override,
         allow_unfrozen=args.allow_unfrozen,
     )
     print(json.dumps(summary, indent=2))
