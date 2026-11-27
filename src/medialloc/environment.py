@@ -544,10 +544,13 @@ class ICUEnvironment(gym.Env):
         discharged_count: int = 0,
         truncated: bool = False,
         admission_patient: Patient | None = None,
+        hour_closing: int | None = None,
     ) -> dict[str, Any]:
         """
         Unified info dictionary satisfying contracts for Members 2, 4, and 5.
         `episode_complete` strictly represents `bool(terminated or truncated)`.
+        `hour` and `simulated_hour` represent the active decision hour.
+        `hour_closing` preserves the closed hour evaluated during WAIT transitions.
         """
         q_counts_int = {
             0: len(self.queues["critical"]),
@@ -560,11 +563,14 @@ class ICUEnvironment(gym.Env):
         sla_counts = sla_breach_counts or {"critical": 0, "urgent": 0, "standard": 0}
         sla_counts_int = {0: sla_counts["critical"], 1: sla_counts["urgent"], 2: sla_counts["standard"]}
 
+        effective_hour_closing = hour_closing if hour_closing is not None else hour
+
         info: dict[str, Any] = {
             # Standard diagnostics
             "event": event,
             "hour": hour,
             "simulated_hour": hour,
+            "hour_closing": effective_hour_closing,
             "time_advanced": time_advanced,
             "measured_waits": self.measured_waits,
             "action_mask": self.action_masks(),
@@ -677,7 +683,8 @@ class ICUEnvironment(gym.Env):
             obs = self._build_obs()
             info = self._build_info(
                 event="wait",
-                hour=hour_closing,
+                hour=self.current_hour,
+                hour_closing=hour_closing,
                 time_advanced=True,
                 reward=step_reward,
                 reward_breakdown=reward_breakdown,
@@ -698,7 +705,8 @@ class ICUEnvironment(gym.Env):
         obs = self._build_obs()
         info = self._build_info(
             event="wait",
-            hour=hour_closing,
+            hour=self.current_hour,
+            hour_closing=hour_closing,
             time_advanced=True,
             reward=step_reward,
             reward_breakdown=reward_breakdown,

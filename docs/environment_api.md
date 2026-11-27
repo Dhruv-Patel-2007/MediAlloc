@@ -54,7 +54,8 @@ mask = env.action_masks()  # np.ndarray shape (4,), dtype=bool
 
 ## 5. Info Dictionary Contract
 Every call to `reset()` and `step()` returns an enriched `info` dictionary satisfying cross-member baseline and agent requirements:
-- `hour` / `simulated_hour`: Current measured simulated hour ($0 \le t \le 336$).
+- `hour` / `simulated_hour`: Current measured simulated hour ($0 \le t \le 336$) representing the active decision state (e.g. $t+1$ after a WAIT transition advances the clock).
+- `hour_closing`: The hour that just closed during a WAIT transition ($0 \le t < 336$), evaluated for deterioration, SLA, and rewards.
 - `action_mask`: Boolean array of shape `(4,)`.
 - `free_beds`, `occupied_beds`, `bed_capacity`, `workload_rho`: Current capacity metrics.
 - `queue_counts`: Dictionary mapping class integers `{0: n_C, 1: n_U, 2: n_S}`.
