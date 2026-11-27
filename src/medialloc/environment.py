@@ -424,7 +424,14 @@ class ICUEnvironment(gym.Env):
         """
         burn_in_hours = self.env_config.burn_in_hours
         for h in range(burn_in_hours):
-            # 1. Fixed Priority admissions until WAIT (action 3)
+            burn_in_hour = -(burn_in_hours - h)
+
+            # 1. Start of burn-in hour: Discharges & new arrivals
+            self._discharge_ready_patients()
+            new_arrivals = self._generate_arrivals(hour=burn_in_hour, is_burn_in=True)
+            self.arrivals_ring.append(len(new_arrivals))
+
+            # 2. Fixed Priority admissions until WAIT (action 3)
             while True:
                 action = self._fixed_priority_action()
                 if action == 3:
@@ -436,7 +443,7 @@ class ICUEnvironment(gym.Env):
                 self.admitted_patients.append(patient)
                 self.free_beds -= 1
 
-            # 2. Step 3a: Deterioration on unadmitted queue
+            # 3. Step 3a: Deterioration on unadmitted queue
             all_waiting: list[Patient] = []
             for k in ("critical", "urgent", "standard"):
                 all_waiting.extend(self.queues[k])
@@ -447,20 +454,15 @@ class ICUEnvironment(gym.Env):
             for p in surviving:
                 self.queues[p.patient_class.key].append(p)
 
-            # 3. Step 3b: Progress clocks
+            # 4. Step 3b: Progress clocks
             for p in surviving:
                 tick_waiting(p)
             for p in self.admitted_patients:
                 tick_treatment(p)
 
-            # 4. Step 3c: SLA evaluation (no rewards during burn-in)
+            # 5. Step 3c: SLA evaluation (no rewards during burn-in)
             for p in surviving:
                 evaluate_sla_breaches([p], self.env_config)
-
-            # 5. Step 3e: Discharges & new arrivals
-            self._discharge_ready_patients()
-            new_arrivals = self._generate_arrivals(hour=-(burn_in_hours - h), is_burn_in=True)
-            self.arrivals_ring.append(len(new_arrivals))
 
     def _discharge_ready_patients(self) -> list[Patient]:
         still_in_bed: list[Patient] = []
