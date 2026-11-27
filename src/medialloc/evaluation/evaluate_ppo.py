@@ -30,6 +30,7 @@ def evaluate_ppo(
     device: str = "auto",
     require_training_complete: bool = False,
     verify_zero_invalid_prob: bool = True,
+    E_S_rounded_override: float | None = None,
     output_json: str | Path | None = None,
 ) -> dict[str, Any]:
     """Load a MaskablePPO checkpoint and evaluate deterministically without retraining."""
@@ -57,12 +58,17 @@ def evaluate_ppo(
                 )
         return agent.select_action(obs, mask, deterministic=True)
 
-    factory = resolve_env_factory(env_factory, reward_id=metadata.reward_id)
+    factory = resolve_env_factory(
+        env_factory,
+        reward_id=metadata.reward_id,
+        E_S_rounded_override=E_S_rounded_override,
+    )
     summary = evaluate_on_scenarios(
         policy_fn=_select_and_check,
         env_factory=factory,
         scenarios=scenario_list,
         reward_id=metadata.reward_id,
+        manifest_path=manifest_path,
     )
     summary["algorithm"] = "ppo"
     summary["reward_id"] = metadata.reward_id
@@ -84,6 +90,7 @@ def main() -> None:
     parser.add_argument("--seeds", type=int, nargs="+", help="Unseen integer seeds to test.")
     parser.add_argument("--device", default="auto", help="Torch device (auto, cpu, cuda).")
     parser.add_argument("--require-complete", action="store_true")
+    parser.add_argument("--e-s-rounded-override", type=float, default=None, help="Smoke-test only E[S_rounded] override.")
     parser.add_argument("--out", help="Optional output JSON path.")
     args = parser.parse_args()
 
@@ -93,6 +100,7 @@ def main() -> None:
         unseen_seeds=args.seeds,
         device=args.device,
         require_training_complete=args.require_complete,
+        E_S_rounded_override=args.e_s_rounded_override,
         output_json=args.out,
     )
     print(
