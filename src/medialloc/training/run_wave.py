@@ -4,15 +4,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Literal
 
 import gymnasium as gym
+import numpy as np
 import yaml
 
-from medialloc.agents.dqn import DQNConfig
-from medialloc.agents.ppo import PPOConfig
-from medialloc.training._common import ensure_freeze_gate
+from medialloc.agents._mask_utils import resolve_action_mask
+from medialloc.agents.dqn import DQNAgent, DQNConfig
+from medialloc.agents.ppo import MaskablePPOAgent, PPOConfig
+from medialloc.training._common import (
+    ensure_freeze_gate,
+    reset_with_optional_options,
+    resolve_env_factory,
+)
 from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
 from medialloc.training.train_ppo import PPOTrainConfig, train_ppo
 
@@ -31,6 +38,85 @@ def load_experiments_config(config_path: str | Path | None) -> dict[str, Any]:
     return dict(loaded)
 
 
+def benchmark_throughput(
+    *,
+    env_factory: Callable[..., gym.Env] | None = None,
+    reward_id: str = "R1",
+    env_steps: int = 1_000,
+    dqn_steps: int = 500,
+    ppo_steps: int = 512,
+    seed: int = 123,
+) -> dict[str, Any]:
+    """Benchmark raw environment, DQN, and MaskablePPO throughput (steps/sec)."""
+    factory = resolve_env_factory(env_factory, reward_id=reward_id)
+    rng = np.random.default_rng(seed)
+
+    # 1. Raw environment steps/sec
+    env = factory()
+    try:
+        _, info = reset_with_optional_options(env, seed=seed, options={"reward_id": reward_id})
+        t0 = time.perf_counter()
+        for step_idx in range(env_steps):
+            mask = resolve_action_mask(env, info=info)
+            action = int(rng.choice(np.flatnonzero(mask)))
+            _, _, terminated, truncated, info = env.step(action)
+            if terminated or truncated:
+                _, info = reset_with_optional_options(
+                    env, seed=seed + step_idx + 1, options={"reward_id": reward_id}
+                )
+        env_elapsed = max(1e-9, time.perf_counter() - t0)
+    finally:
+        env.close()
+
+    # 2. Masked DQN steps/sec (collect + update)
+    dqn_env = factory()
+    try:
+        dqn = DQNAgent(DQNConfig(min_buffer_size=32, batch_size=32, seed=seed))
+        obs, info = reset_with_optional_options(dqn_env, seed=seed, options={"reward_id": reward_id})
+        t0 = time.perf_counter()
+        for step_idx in range(dqn_steps):
+            mask = resolve_action_mask(dqn_env, info=info)
+            action = dqn.select_action(obs, mask, deterministic=False)
+            next_obs, reward, terminated, truncated, next_info = dqn_env.step(action)
+            next_mask = resolve_action_mask(dqn_env, info=next_info)
+            dqn.store_transition(obs, action, float(reward), next_obs, bool(terminated), next_mask)
+            dqn.train_step()
+            if terminated or truncated:
+                obs, info = reset_with_optional_options(
+                    dqn_env, seed=seed + step_idx + 1, options={"reward_id": reward_id}
+                )
+            else:
+                obs, info = next_obs, next_info
+        dqn_elapsed = max(1e-9, time.perf_counter() - t0)
+    finally:
+        dqn_env.close()
+
+    # 3. MaskablePPO steps/sec (rollout + PPO update)
+    ppo_env = factory()
+    try:
+        n_steps = min(64, max(8, ppo_steps // 4))
+        ppo = MaskablePPOAgent(
+            ppo_env,
+            PPOConfig(n_steps=n_steps, batch_size=min(32, n_steps), n_epochs=4, seed=seed),
+        )
+        t0 = time.perf_counter()
+        ppo.learn(total_timesteps=ppo_steps)
+        ppo_elapsed = max(1e-9, time.perf_counter() - t0)
+    finally:
+        ppo_env.close()
+
+    env_sps = env_steps / env_elapsed
+    dqn_sps = dqn_steps / dqn_elapsed
+    ppo_sps = ppo_steps / ppo_elapsed
+    return {
+        "env_steps_per_sec": round(env_sps, 2),
+        "dqn_steps_per_sec": round(dqn_sps, 2),
+        "ppo_steps_per_sec": round(ppo_sps, 2),
+        "est_minutes_per_600k_dqn_steps": round(600_000.0 / dqn_sps / 60.0, 2),
+        "est_minutes_per_600k_ppo_steps": round(600_000.0 / ppo_sps / 60.0, 2),
+    }
+
+
 def _train_single_run(
     algorithm: Literal["dqn", "ppo"],
     experiment: Literal["A", "B"],
@@ -44,6 +130,7 @@ def _train_single_run(
     freeze_record_path: str | Path = "results/freeze_record.json",
     output_root: str | Path = "models",
     log_root: str | Path = "results/logs",
+    tensorboard_log: str | None = None,
     allow_unfrozen: bool = False,
 ) -> dict[str, Any]:
     if algorithm == "dqn":
@@ -52,6 +139,7 @@ def _train_single_run(
         eval_freq_episodes = int(dqn_section.pop("eval_freq_episodes", 100))
         output_dir = str(dqn_section.pop("output_dir", Path(output_root) / "dqn"))
         log_dir = str(dqn_section.pop("log_dir", Path(log_root) / "dqn"))
+        tb_dir = dqn_section.pop("tensorboard_log", tensorboard_log)
         dqn_cfg = DQNConfig.from_dict({**dqn_section, "seed": seed})
         return train_dqn(
             DQNTrainConfig(
@@ -64,6 +152,7 @@ def _train_single_run(
                 log_dir=log_dir,
                 freeze_record_path=str(freeze_record_path),
                 validation_manifest_path=str(validation_manifest_path),
+                tensorboard_log=tb_dir,
                 allow_unfrozen=allow_unfrozen,
             ),
             dqn_cfg=dqn_cfg,
@@ -77,7 +166,8 @@ def _train_single_run(
         eval_freq_steps = int(ppo_section.pop("eval_freq_steps", 25_000))
         output_dir = str(ppo_section.pop("output_dir", Path(output_root) / "ppo"))
         log_dir = str(ppo_section.pop("log_dir", Path(log_root) / "ppo"))
-        ppo_cfg = PPOConfig.from_dict({**ppo_section, "seed": seed})
+        tb_dir = ppo_section.pop("tensorboard_log", tensorboard_log)
+        ppo_cfg = PPOConfig.from_dict({**ppo_section, "seed": seed, "tensorboard_log": tb_dir})
         return train_ppo(
             PPOTrainConfig(
                 experiment=experiment,
@@ -89,6 +179,7 @@ def _train_single_run(
                 log_dir=log_dir,
                 freeze_record_path=str(freeze_record_path),
                 validation_manifest_path=str(validation_manifest_path),
+                tensorboard_log=tb_dir,
                 allow_unfrozen=allow_unfrozen,
             ),
             ppo_cfg=ppo_cfg,
@@ -113,6 +204,7 @@ def run_wave(
     freeze_record_path: str | Path = "results/freeze_record.json",
     output_root: str | Path = "models",
     log_root: str | Path = "results/logs",
+    tensorboard_log: str | None = None,
     allow_unfrozen: bool = False,
 ) -> list[dict[str, Any]]:
     """Execute Wave 1 (Exp A/R1), Wave 2 (Exp A/R2+R3), or Wave 3 (Exp B/R1)."""
@@ -142,6 +234,7 @@ def run_wave(
                         freeze_record_path=freeze_record_path,
                         output_root=output_root,
                         log_root=log_root,
+                        tensorboard_log=tensorboard_log,
                         allow_unfrozen=allow_unfrozen,
                     )
                 )
@@ -163,6 +256,7 @@ def run_wave(
                         freeze_record_path=freeze_record_path,
                         output_root=output_root,
                         log_root=log_root,
+                        tensorboard_log=tensorboard_log,
                         allow_unfrozen=allow_unfrozen,
                     )
                 )
@@ -183,6 +277,7 @@ def run_wave(
                     freeze_record_path=freeze_record_path,
                     output_root=output_root,
                     log_root=log_root,
+                    tensorboard_log=tensorboard_log,
                     allow_unfrozen=allow_unfrozen,
                 )
             )
@@ -192,8 +287,10 @@ def run_wave(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run MediAlloc Wave 1-3 RL training.")
-    parser.add_argument("--wave", type=int, choices=[1, 2, 3], required=True)
+    parser = argparse.ArgumentParser(description="Run MediAlloc Wave 1-3 RL training or throughput benchmark.")
+    parser.add_argument("--wave", type=int, choices=[1, 2, 3])
+    parser.add_argument("--benchmark", action="store_true", help="Benchmark env, DQN, and PPO steps/sec.")
+    parser.add_argument("--benchmark-steps", type=int, default=1_000)
     parser.add_argument("--config", default="configs/experiments.yaml")
     parser.add_argument("--algorithms", nargs="+", choices=["dqn", "ppo"])
     parser.add_argument("--selected-algorithm", choices=["dqn", "ppo"], default="ppo")
@@ -202,8 +299,22 @@ def main() -> None:
     parser.add_argument("--freeze-record", default="results/freeze_record.json")
     parser.add_argument("--output-root", default="models")
     parser.add_argument("--log-root", default="results/logs")
+    parser.add_argument("--tb-log", default=None, help="Optional TensorBoard log directory.")
     parser.add_argument("--allow-unfrozen", action="store_true")
     args = parser.parse_args()
+
+    if args.benchmark:
+        bench = benchmark_throughput(
+            env_steps=args.benchmark_steps,
+            dqn_steps=min(args.benchmark_steps, 500),
+            ppo_steps=min(args.benchmark_steps, 512),
+        )
+        print(json.dumps(bench, indent=2))
+        if args.wave is None:
+            return
+
+    if args.wave is None:
+        parser.error("Either --wave {1,2,3} or --benchmark must be provided.")
 
     summary = run_wave(
         args.wave,
@@ -215,6 +326,7 @@ def main() -> None:
         freeze_record_path=args.freeze_record,
         output_root=args.output_root,
         log_root=args.log_root,
+        tensorboard_log=args.tb_log,
         allow_unfrozen=args.allow_unfrozen,
     )
     print(json.dumps(summary, indent=2))
