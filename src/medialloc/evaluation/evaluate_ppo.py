@@ -1,0 +1,105 @@
+"""Deterministic evaluation & unseen-seed inference for MaskablePPO checkpoints."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+import gymnasium as gym
+import numpy as np
+
+from medialloc.agents.ppo import MaskablePPOAgent
+from medialloc.training._common import (
+    evaluate_on_scenarios,
+    resolve_env_factory,
+    resolve_eval_scenarios,
+    write_eval_json,
+)
+from medialloc.training.checkpoint import load_checkpoint
+
+
+def evaluate_ppo(
+    checkpoint_path: str | Path,
+    *,
+    env_factory: Callable[..., gym.Env] | None = None,
+    scenarios: Iterable[dict[str, Any] | int] | None = None,
+    manifest_path: str | Path | None = None,
+    unseen_seeds: Iterable[int] | None = None,
+    device: str = "auto",
+    require_training_complete: bool = False,
+    verify_zero_invalid_prob: bool = True,
+    output_json: str | Path | None = None,
+) -> dict[str, Any]:
+    """Load a MaskablePPO checkpoint and evaluate deterministically without retraining."""
+    agent, metadata = load_checkpoint(
+        checkpoint_path,
+        device=device,
+        require_training_complete=require_training_complete,
+    )
+    if not isinstance(agent, MaskablePPOAgent):
+        raise TypeError(f"Expected MaskablePPOAgent checkpoint, got {type(agent).__name__}.")
+
+    scenario_list = resolve_eval_scenarios(scenarios, manifest_path, unseen_seeds)
+
+    max_invalid_prob = 0.0
+
+    def _select_and_check(obs: np.ndarray, mask: np.ndarray) -> int:
+        nonlocal max_invalid_prob
+        if verify_zero_invalid_prob and np.any(~mask):
+            probs = agent.action_probabilities(obs, mask)
+            invalid_mass = float(np.max(probs[~mask]))
+            max_invalid_prob = max(max_invalid_prob, invalid_mass)
+            if invalid_mass > 1e-7:
+                raise RuntimeError(
+                    f"MaskablePPO assigned non-zero probability {invalid_mass} to invalid actions."
+                )
+        return agent.select_action(obs, mask, deterministic=True)
+
+    factory = resolve_env_factory(env_factory, reward_id=metadata.reward_id)
+    summary = evaluate_on_scenarios(
+        policy_fn=_select_and_check,
+        env_factory=factory,
+        scenarios=scenario_list,
+        reward_id=metadata.reward_id,
+    )
+    summary["algorithm"] = "ppo"
+    summary["reward_id"] = metadata.reward_id
+    summary["experiment"] = metadata.experiment
+    summary["training_run_seed"] = metadata.training_run_seed
+    summary["model_path"] = metadata.model_path
+    summary["max_invalid_action_prob"] = max_invalid_prob
+
+    write_eval_json(summary, output_json)
+    return summary
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Evaluate a trained MediAlloc MaskablePPO checkpoint."
+    )
+    parser.add_argument("--checkpoint", required=True, help="Path to PPO .zip or metadata.json.")
+    parser.add_argument("--manifest", help="Path to validation/test scenario manifest JSON.")
+    parser.add_argument("--seeds", type=int, nargs="+", help="Unseen integer seeds to test.")
+    parser.add_argument("--device", default="auto", help="Torch device (auto, cpu, cuda).")
+    parser.add_argument("--out", help="Optional output JSON path.")
+    args = parser.parse_args()
+
+    result = evaluate_ppo(
+        args.checkpoint,
+        manifest_path=args.manifest,
+        unseen_seeds=args.seeds,
+        device=args.device,
+        output_json=args.out,
+    )
+    print(
+        json.dumps(
+            {k: v for k, v in result.items() if k != "episodes"},
+            indent=2,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
