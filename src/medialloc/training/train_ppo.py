@@ -18,6 +18,7 @@ from medialloc.agents.ppo import MaskablePPOAgent, PPOConfig
 from medialloc.training._common import (
     EpisodeSeedStream,
     append_csv_row,
+    collect_manifest_seeds,
     ensure_freeze_gate,
     evaluate_on_scenarios,
     load_scenario_manifest,
@@ -210,9 +211,11 @@ def train_ppo(
         cfg.tensorboard_log = train_cfg.tensorboard_log
 
     factory = resolve_env_factory(env_factory, reward_id=train_cfg.reward_id)
+    excluded = collect_manifest_seeds(train_cfg.validation_manifest_path)
     seed_stream = EpisodeSeedStream(
         training_run_seed=train_cfg.training_run_seed,
         experiment=train_cfg.experiment,
+        excluded_seeds=excluded,
     )
     run_stem = f"exp{train_cfg.experiment}_{train_cfg.reward_id}_seed{train_cfg.training_run_seed}"
     log_csv = Path(train_cfg.log_dir) / f"{run_stem}_episodes.csv"
