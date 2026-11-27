@@ -11,6 +11,7 @@ from typing import Any, Callable, Iterable
 
 import gymnasium as gym
 import numpy as np
+import yaml
 
 from medialloc.agents._mask_utils import resolve_action_mask
 
@@ -23,18 +24,140 @@ DEFAULT_TRAINING_SEED_MIN = 0
 DEFAULT_TRAINING_SEED_MAX = 99_999
 
 
-def collect_manifest_seeds(*manifest_paths: str | Path) -> set[int]:
+def load_training_seed_bounds(
+    scenarios_config_path: str | Path = "configs/scenarios.yaml",
+) -> tuple[int, int]:
+    """Read `(training_seed_min, training_seed_max)` from `configs/scenarios.yaml` if present."""
+    path = Path(scenarios_config_path)
+    if not path.exists():
+        return DEFAULT_TRAINING_SEED_MIN, DEFAULT_TRAINING_SEED_MAX
+    with path.open("r", encoding="utf-8") as handle:
+        data = yaml.safe_load(handle) or {}
+    s_min = data.get("training_seed_min", DEFAULT_TRAINING_SEED_MIN)
+    s_max = data.get("training_seed_max", DEFAULT_TRAINING_SEED_MAX)
+    return int(s_min), int(s_max)
+
+
+def load_manifest_id(manifest_path: str | Path | None, default: str) -> str:
+    """Read `"manifest_id"` from a manifest JSON object if available."""
+    if manifest_path is None:
+        return default
+    path = Path(manifest_path)
+    if not path.exists():
+        return default
+    with path.open("r", encoding="utf-8") as handle:
+        payload = json.load(handle)
+    if isinstance(payload, dict):
+        manifest_id = payload.get("manifest_id")
+        if isinstance(manifest_id, str) and manifest_id.strip():
+            return manifest_id
+    return default
+
+
+def collect_manifest_seeds(*manifest_paths: str | Path | None) -> set[int]:
     """Collect all scenario seeds present across one or more manifest JSON files."""
     seeds: set[int] = set()
     for m_path in manifest_paths:
+        if m_path is None:
+            continue
         path = Path(m_path)
         if not path.exists():
             continue
         for item in load_scenario_manifest(path):
             raw_seed = item.get("seed", item.get("scenario_seed"))
-            if raw_seed is not None:
+            if raw_seed is not None and type(raw_seed) is not bool:
                 seeds.add(int(raw_seed))
     return seeds
+
+
+def resolve_validation_manifest_for_scenarios(
+    val_scenarios: list[dict[str, Any] | int] | None,
+    val_manifest_path: Path,
+) -> Path | None:
+    """Return `val_manifest_path` when `val_scenarios` come from that manifest."""
+    if not val_scenarios or not val_manifest_path.exists():
+        return None
+    manifest_seeds = collect_manifest_seeds(val_manifest_path)
+    scenario_seeds = {
+        int(s)
+        for s in (
+            item if isinstance(item, (int, np.integer)) else item.get("seed", item.get("scenario_seed"))
+            for item in val_scenarios
+        )
+        if s is not None and type(s) is not bool
+    }
+    if scenario_seeds and scenario_seeds.issubset(manifest_seeds):
+        return val_manifest_path
+    return None
+
+
+def collect_calibration_seeds(*report_paths: str | Path | None) -> set[int]:
+    """Collect any calibration seeds recorded in calibration or freeze JSON artifacts."""
+    seeds: set[int] = set()
+    for r_path in report_paths:
+        if r_path is None:
+            continue
+        path = Path(r_path)
+        if not path.exists():
+            continue
+        with path.open("r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        if not isinstance(payload, dict):
+            continue
+        for key in ("calibration_seeds", "seeds"):
+            raw = payload.get(key)
+            if isinstance(raw, list):
+                for item in raw:
+                    if isinstance(item, int) and type(item) is not bool:
+                        seeds.add(item)
+    return seeds
+
+
+def export_training_seed_inventory(
+    seeds: Iterable[int],
+    output_path: str | Path,
+    *,
+    metadata: dict[str, Any] | None = None,
+) -> Path:
+    """Write an auditable JSON inventory of drawn training-episode seeds."""
+    seed_list = [int(s) for s in seeds]
+    out_path = Path(output_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    payload: dict[str, Any] = {
+        "count": len(seed_list),
+        "unique_count": len(set(seed_list)),
+        "min_seed": min(seed_list) if seed_list else None,
+        "max_seed": max(seed_list) if seed_list else None,
+        "seeds": seed_list,
+    }
+    if metadata:
+        payload["metadata"] = metadata
+    with out_path.open("w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2)
+        handle.write("\n")
+    return out_path
+
+
+def collect_training_seeds_from_logs(log_dir: str | Path) -> list[int]:
+    """Aggregate all unique training-episode seeds from JSON inventories or episode CSVs."""
+    root = Path(log_dir)
+    if not root.exists():
+        return []
+    seeds: set[int] = set()
+    for inv_path in sorted(root.rglob("*_seed_inventory.json")):
+        with inv_path.open("r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        for s in payload.get("seeds", []):
+            if isinstance(s, int) and type(s) is not bool:
+                seeds.add(s)
+    if not seeds:
+        for csv_path in sorted(root.rglob("*_episodes.csv")):
+            with csv_path.open("r", encoding="utf-8", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    raw = row.get("seed")
+                    if raw not in (None, ""):
+                        seeds.add(int(raw))
+    return sorted(seeds)
 
 
 def ensure_freeze_gate(
@@ -88,20 +211,24 @@ class EpisodeSeedStream:
         seed_child, param_child = self._seed_sequence.spawn(2)
         self._seed_rng = np.random.default_rng(seed_child)
         self._rng = np.random.default_rng(param_child)
+        self._used_seeds: set[int] = set()
+        self.drawn_seeds: list[int] = []
 
     def next_episode_spec(self) -> dict[str, Any]:
         """Sample a fresh `(episode_seed, bed_capacity, rho)` tuple strictly in training tier."""
         episode_seed = None
-        for _ in range(1_000):
+        for _ in range(10_000):
             candidate = int(self._seed_rng.integers(self.seed_min, self.seed_max + 1))
-            if candidate not in self.excluded_seeds:
+            if candidate not in self.excluded_seeds and candidate not in self._used_seeds:
                 episode_seed = candidate
                 break
         if episode_seed is None:
             raise RuntimeError(
-                f"Failed to draw a disjoint training seed in [{self.seed_min}, {self.seed_max}]."
+                f"Failed to draw a unique disjoint training seed in [{self.seed_min}, {self.seed_max}]."
             )
 
+        self._used_seeds.add(episode_seed)
+        self.drawn_seeds.append(episode_seed)
         bed_capacity = int(self._rng.choice(self.bed_choices))
         rho = float(self._rng.uniform(self.rho_min, self.rho_max))
         return {
@@ -152,8 +279,9 @@ def resolve_env_factory(
     reward_id: str = "R1",
     E_S_rounded_override: float | None = None,
     manifest_path: str | Path | None = None,
+    config_dir: str | Path | None = None,
 ) -> Callable[..., gym.Env]:
-    """Return `env_factory` or lazily resolve Member 1's `ICUEnvironment` factory."""
+    """Return `env_factory` or lazily resolve Member 1's environment factory."""
     if env_factory is not None:
         return env_factory
 
@@ -165,7 +293,7 @@ def resolve_env_factory(
             "Pass an explicit `env_factory` for mock/unit tests, or merge `main` first."
         ) from exc
 
-    for attr in ("ICUEnvironment", "make_env", "create_env", "MediAllocEnv", "ICUEnv"):
+    for attr in ("make_env", "create_env", "ICUEnvironment", "ICUEnv", "MediAllocEnv"):
         candidate = getattr(env_mod, attr, None)
         if callable(candidate):
             def _factory(**kwargs: Any) -> gym.Env:
@@ -173,20 +301,15 @@ def resolve_env_factory(
                     "reward_id": reward_id,
                     "E_S_rounded_override": E_S_rounded_override,
                     "manifest_path": manifest_path,
+                    "config_dir": str(config_dir) if config_dir is not None else None,
                 }
                 return call_env_factory(candidate, **{**defaults, **kwargs})
 
-            try:
-                _factory._accepts_manifest_path = (  # type: ignore[attr-defined]
-                    "manifest_path" in inspect.signature(candidate).parameters
-                )
-            except (TypeError, ValueError):
-                _factory._accepts_manifest_path = False  # type: ignore[attr-defined]
             return _factory
 
     raise RuntimeError(
         "`medialloc.environment` was imported, but none of "
-        "`ICUEnvironment`, `make_env`, `create_env`, `MediAllocEnv`, or `ICUEnv` was found."
+        "`make_env`, `create_env`, `ICUEnvironment`, `ICUEnv`, or `MediAllocEnv` was found."
     )
 
 
@@ -317,26 +440,15 @@ def run_episode(
     return summary
 
 
-def _factory_supports_manifest(env_factory: Callable[..., gym.Env]) -> bool:
-    if hasattr(env_factory, "_accepts_manifest_path"):
-        return bool(getattr(env_factory, "_accepts_manifest_path"))
-    try:
-        return "manifest_path" in inspect.signature(env_factory).parameters
-    except (TypeError, ValueError):
-        return False
-
-
 def evaluate_on_scenarios(
     policy_fn: Callable[[np.ndarray, np.ndarray], int],
     env_factory: Callable[..., gym.Env],
     scenarios: Iterable[dict[str, Any] | int],
     *,
     reward_id: str = "R1",
+    manifest_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run deterministic evaluation across scenario dicts or integer seeds."""
-    import tempfile
-
-    supports_manifest = _factory_supports_manifest(env_factory)
     records: list[dict[str, Any]] = []
     for item in scenarios:
         if isinstance(item, (int, np.integer)):
@@ -355,31 +467,31 @@ def evaluate_on_scenarios(
             raw_rho = scenario_meta.get("rho", scenario_meta.get("workload_rho"))
             rho = float(raw_rho) if raw_rho is not None else None
             ep_reward_id = str(scenario_meta.get("reward_id", reward_id))
-            options = {**scenario_meta, "reward_id": ep_reward_id}
+            # Respect Member 1 Precedence Rule 1: manifest parameters are authoritative.
+            options = (
+                {"reward_id": ep_reward_id}
+                if manifest_path is not None
+                else {**scenario_meta, "reward_id": ep_reward_id}
+            )
 
-        temp_manifest_path: Path | None = None
-        if supports_manifest and seed is not None and bed_capacity is not None and rho is not None:
-            with tempfile.NamedTemporaryFile(
-                mode="w", suffix=".json", encoding="utf-8", delete=False
-            ) as tmp_fh:
-                json.dump([{"seed": seed, "B": bed_capacity, "rho": rho}], tmp_fh)
-                temp_manifest_path = Path(tmp_fh.name)
-
-        try:
+        if manifest_path is not None:
+            env = call_env_factory(
+                env_factory,
+                reward_id=ep_reward_id,
+                manifest_path=manifest_path,
+            )
+        else:
             env = call_env_factory(
                 env_factory,
                 B=bed_capacity,
                 rho=rho,
                 reward_id=ep_reward_id,
-                manifest_path=temp_manifest_path,
             )
-            try:
-                ep_summary = run_episode(env, policy_fn, seed=seed, options=options)
-            finally:
-                env.close()
+
+        try:
+            ep_summary = run_episode(env, policy_fn, seed=seed, options=options)
         finally:
-            if temp_manifest_path is not None and temp_manifest_path.exists():
-                temp_manifest_path.unlink()
+            env.close()
 
         records.append({**scenario_meta, **ep_summary})
 
