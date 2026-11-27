@@ -435,17 +435,36 @@ def test_benchmark_tensorboard_and_gymnasium_checker(tmp_path: Path) -> None:
 def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     import sys
     import types
-    from medialloc.training._common import evaluate_on_scenarios, resolve_env_factory
+    from medialloc.training._common import (
+        collect_calibration_seeds,
+        collect_training_seeds_from_logs,
+        evaluate_on_scenarios,
+        export_training_seed_inventory,
+        load_manifest_id,
+        load_training_seed_bounds,
+        resolve_env_factory,
+    )
+    from medialloc.training.checkpoint import load_metadata
     from medialloc.training.run_wave import _clean_yaml_algo_section
+    from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
+    from medialloc.training.train_ppo import PPOTrainConfig, RandomizedTrainingEnv, train_ppo
 
-    # 1. resolve_env_factory recognizes `ICUEnvironment` and forwards B/rho/E_S_rounded_override.
+    # 1. resolve_env_factory recognizes `make_env`/`ICUEnvironment` and forwards kwargs cleanly.
     class FakeICUEnvironment(MockMediAllocEnv):
-        def __init__(self, reward_id: str = "R1", B: int | None = None, rho: float | None = None, E_S_rounded_override: float | None = None):
+        def __init__(
+            self,
+            reward_id: str = "R1",
+            B: int | None = None,
+            rho: float | None = None,
+            E_S_rounded_override: float | None = None,
+            manifest_path: str | Path | None = None,
+        ):
             super().__init__(episode_len=4)
             self.reward_id = reward_id
             self.B = B
             self.rho = rho
             self.E_S_rounded_override = E_S_rounded_override
+            self.manifest_path = manifest_path
 
     fake_mod = types.ModuleType("medialloc.environment")
     fake_mod.ICUEnvironment = FakeICUEnvironment  # type: ignore[attr-defined]
@@ -464,11 +483,15 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
         else:
             sys.modules["medialloc.environment"] = prev
 
-    # 2. evaluate_on_scenarios supports Member 2's scenario_seed / bed_capacity / workload_rho keys.
-    seen_inits: list[tuple[int | None, float | None]] = []
+    # 2. evaluate_on_scenarios supports M2 keys without manifest, and forwards manifest_path directly when given.
+    seen_calls: list[tuple[int | None, float | None, str | Path | None]] = []
 
-    def _m2_factory(B: int | None = None, rho: float | None = None) -> MockMediAllocEnv:
-        seen_inits.append((B, rho))
+    def _m2_factory(
+        B: int | None = None,
+        rho: float | None = None,
+        manifest_path: str | Path | None = None,
+    ) -> MockMediAllocEnv:
+        seen_calls.append((B, rho, manifest_path))
         return MockMediAllocEnv(episode_len=4)
 
     summary = evaluate_on_scenarios(
@@ -477,8 +500,28 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
         scenarios=[{"scenario_seed": 100001, "bed_capacity": 8, "workload_rho": 0.6}],
     )
     assert summary["num_scenarios"] == 1
-    assert seen_inits == [(8, 0.6)]
+    assert seen_calls[-1] == (8, 0.6, None)
     assert summary["episodes"][0]["seed"] == 100001
+
+    manifest_file = tmp_path / "val.json"
+    manifest_file.write_text(
+        json.dumps(
+            {
+                "manifest_id": "validation_manifest_v1",
+                "scenarios": [{"scenario_seed": 100001, "bed_capacity": 8, "workload_rho": 0.6}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    summary_manifest = evaluate_on_scenarios(
+        policy_fn=lambda _o, m: int(np.flatnonzero(m)[0]),
+        env_factory=_m2_factory,
+        scenarios=[{"scenario_seed": 100001, "bed_capacity": 8, "workload_rho": 0.6}],
+        manifest_path=manifest_file,
+    )
+    assert summary_manifest["num_scenarios"] == 1
+    assert seen_calls[-1] == (None, None, manifest_file)
+    assert load_manifest_id(manifest_file, "fallback") == "validation_manifest_v1"
 
     # 3. _clean_yaml_algo_section drops Member 1's `null` stubs and maps key aliases.
     cleaned = _clean_yaml_algo_section(
@@ -486,3 +529,74 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
         {"hidden_sizes": "hidden_dims", "replay_buffer_size": "buffer_capacity"},
     )
     assert cleaned == {"hidden_dims": [128, 128], "gamma": 0.99}
+
+    # 4. Bounded EpisodeSeedStream guarantees within-run uniqueness + calibration exclusion + YAML bounds.
+    sc_cfg = tmp_path / "scenarios.yaml"
+    sc_cfg.write_text("training_seed_min: 10\ntraining_seed_max: 25\n", encoding="utf-8")
+    assert load_training_seed_bounds(sc_cfg) == (10, 25)
+    cal_file = tmp_path / "cal.json"
+    cal_file.write_text(json.dumps({"calibration_seeds": [12, 13, 14]}), encoding="utf-8")
+    assert collect_calibration_seeds(cal_file) == {12, 13, 14}
+
+    small_stream = EpisodeSeedStream(
+        training_run_seed=5,
+        seed_min=10,
+        seed_max=20,
+        excluded_seeds={12, 13, 14},
+    )
+    drawn = [small_stream.next_episode_spec()["seed"] for _ in range(8)]
+    assert len(set(drawn)) == 8
+    assert all(10 <= s <= 20 and s not in {12, 13, 14} for s in drawn)
+
+    # RandomizedTrainingEnv.reset(seed=...) preserves seed_min/seed_max/excluded_seeds.
+    wrapped = RandomizedTrainingEnv(
+        MockMediAllocEnv(episode_len=4),
+        seed_stream=small_stream,
+        reward_id="R1",
+    )
+    wrapped.reset(seed=99)
+    assert wrapped.seed_stream.seed_min == 10
+    assert wrapped.seed_stream.seed_max == 20
+    assert wrapped.seed_stream.excluded_seeds == {12, 13, 14}
+    assert 10 <= wrapped.drawn_seeds[-1] <= 20 and wrapped.drawn_seeds[-1] not in {12, 13, 14}
+
+    # 5. Seed inventory export + manifest_id recording in DQN & PPO training.
+    inv_path = export_training_seed_inventory(drawn, tmp_path / "inv" / "run_seed_inventory.json")
+    assert inv_path.exists()
+    assert collect_training_seeds_from_logs(tmp_path / "inv") == sorted(drawn)
+
+    dqn_res = train_dqn(
+        DQNTrainConfig(
+            training_run_seed=42,
+            num_episodes=2,
+            eval_freq_episodes=2,
+            output_dir=str(tmp_path / "dqn_m"),
+            log_dir=str(tmp_path / "dqn_l"),
+            validation_manifest_path=str(manifest_file),
+            scenarios_config_path=str(sc_cfg),
+            calibration_report_path=str(cal_file),
+            allow_unfrozen=True,
+        ),
+        dqn_cfg=DQNConfig(min_buffer_size=4, batch_size=4),
+        env_factory=lambda: MockMediAllocEnv(episode_len=4),
+    )
+    assert Path(dqn_res["seed_inventory_path"]).exists()
+    assert load_metadata(dqn_res["final_metadata_path"]).validation_manifest_id == "validation_manifest_v1"
+
+    ppo_res = train_ppo(
+        PPOTrainConfig(
+            training_run_seed=42,
+            total_timesteps=8,
+            eval_freq_steps=8,
+            output_dir=str(tmp_path / "ppo_m"),
+            log_dir=str(tmp_path / "ppo_l"),
+            validation_manifest_path=str(manifest_file),
+            scenarios_config_path=str(sc_cfg),
+            calibration_report_path=str(cal_file),
+            allow_unfrozen=True,
+        ),
+        ppo_cfg=PPOConfig(n_steps=8, batch_size=4, n_epochs=2),
+        env_factory=lambda: MockMediAllocEnv(episode_len=4),
+    )
+    assert Path(ppo_res["seed_inventory_path"]).exists()
+    assert load_metadata(ppo_res["final_metadata_path"]).validation_manifest_id == "validation_manifest_v1"
