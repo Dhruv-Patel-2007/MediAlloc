@@ -1,0 +1,233 @@
+"""Masked DQN training loop with randomized episodes and validation selection."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Literal
+
+import gymnasium as gym
+import numpy as np
+
+from medialloc.agents.dqn import DQNAgent, DQNConfig
+from medialloc.training._common import (
+    EpisodeSeedStream,
+    append_csv_row,
+    ensure_freeze_gate,
+    evaluate_on_scenarios,
+    load_scenario_manifest,
+    resolve_env_factory,
+    run_episode,
+    selection_score,
+)
+from medialloc.training.checkpoint import (
+    build_checkpoint_metadata,
+    mark_checkpoint_complete,
+    save_checkpoint,
+)
+
+
+@dataclass
+class DQNTrainConfig:
+    """Run-level configuration for training a masked DQN agent."""
+
+    experiment: Literal["A", "B"] = "A"
+    reward_id: Literal["R1", "R2", "R3"] = "R1"
+    training_run_seed: int = 123
+    num_episodes: int = 1_500
+    eval_freq_episodes: int = 100
+    output_dir: str = "models/dqn"
+    log_dir: str = "results/logs/dqn"
+    freeze_record_path: str = "results/freeze_record.json"
+    validation_manifest_path: str = "data/scenario_manifests/validation_manifest.json"
+    validation_manifest_id: str = "val_manifest_v1"
+    test_manifest_id: str = "test_manifest_v1"
+    allow_unfrozen: bool = False
+
+
+def train_dqn(
+    train_cfg: DQNTrainConfig,
+    dqn_cfg: DQNConfig | None = None,
+    *,
+    env_factory: Callable[..., gym.Env] | None = None,
+    validation_scenarios: list[dict[str, Any] | int] | None = None,
+) -> dict[str, Any]:
+    """Train a masked DQN agent over randomized episodes and select best on validation."""
+    ensure_freeze_gate(
+        freeze_record_path=train_cfg.freeze_record_path,
+        allow_unfrozen=train_cfg.allow_unfrozen,
+    )
+
+    cfg = dqn_cfg or DQNConfig(seed=train_cfg.training_run_seed)
+    if cfg.seed is None:
+        cfg.seed = train_cfg.training_run_seed
+
+    agent = DQNAgent(cfg)
+    seed_stream = EpisodeSeedStream(
+        training_run_seed=train_cfg.training_run_seed,
+        experiment=train_cfg.experiment,
+    )
+    factory = resolve_env_factory(env_factory, reward_id=train_cfg.reward_id)
+
+    val_scenarios = validation_scenarios
+    val_path = Path(train_cfg.validation_manifest_path)
+    if val_scenarios is None and val_path.exists():
+        val_scenarios = load_scenario_manifest(val_path)
+
+    run_stem = f"exp{train_cfg.experiment}_{train_cfg.reward_id}_seed{train_cfg.training_run_seed}"
+    log_csv = Path(train_cfg.log_dir) / f"{run_stem}_episodes.csv"
+    if log_csv.exists():
+        log_csv.unlink()
+    out_dir = Path(train_cfg.output_dir)
+    best_model_path = out_dir / f"{run_stem}_best.pt"
+    final_model_path = out_dir / f"{run_stem}.pt"
+
+    best_score: tuple[float, float] | None = None
+    best_val_summary: dict[str, Any] | None = None
+
+    def _on_step(
+        obs: np.ndarray,
+        action: int,
+        reward: float,
+        next_obs: np.ndarray,
+        terminated: bool,
+        next_mask: np.ndarray,
+        _info: dict[str, Any],
+    ) -> None:
+        agent.store_transition(obs, action, reward, next_obs, terminated, next_mask)
+        step_metrics = agent.train_step()
+        if step_metrics is not None:
+            step_losses.append(step_metrics["loss"])
+
+    for ep_idx in range(1, train_cfg.num_episodes + 1):
+        spec = seed_stream.next_episode_spec()
+        step_losses: list[float] = []
+        env = factory()
+        try:
+            ep_summary = run_episode(
+                env,
+                policy_fn=lambda o, m: agent.select_action(o, m, deterministic=False),
+                seed=spec["seed"],
+                options={
+                    "bed_capacity": spec["bed_capacity"],
+                    "rho": spec["rho"],
+                    "reward_id": train_cfg.reward_id,
+                },
+                on_step=_on_step,
+            )
+        finally:
+            env.close()
+
+        append_csv_row(
+            log_csv,
+            {
+                "episode": ep_idx,
+                "seed": spec["seed"],
+                "bed_capacity": spec["bed_capacity"],
+                "rho": round(spec["rho"], 6),
+                "episode_return": ep_summary["episode_return"],
+                "steps": ep_summary["steps"],
+                "wait_steps": ep_summary["wait_steps"],
+                "env_steps_total": agent.env_steps,
+                "train_steps_total": agent.train_steps,
+                "epsilon": round(agent.epsilon, 6),
+                "mean_loss": float(np.mean(step_losses)) if step_losses else "",
+                "wall_time_sec": round(ep_summary["wall_time_sec"], 6),
+            },
+        )
+
+        if val_scenarios and (
+            ep_idx % train_cfg.eval_freq_episodes == 0
+            or ep_idx == train_cfg.num_episodes
+        ):
+            val_summary = evaluate_on_scenarios(
+                policy_fn=lambda o, m: agent.select_action(o, m, deterministic=True),
+                env_factory=factory,
+                scenarios=val_scenarios,
+                reward_id=train_cfg.reward_id,
+            )
+            score = selection_score(val_summary)
+            if best_score is None or score > best_score:
+                best_score = score
+                best_val_summary = {k: v for k, v in val_summary.items() if k != "episodes"}
+                best_meta = build_checkpoint_metadata(
+                    algorithm="dqn",
+                    reward_id=train_cfg.reward_id,
+                    experiment=train_cfg.experiment,
+                    training_run_seed=train_cfg.training_run_seed,
+                    training_episodes_completed=ep_idx,
+                    training_steps=agent.env_steps,
+                    model_path=best_model_path,
+                    validation_manifest_id=train_cfg.validation_manifest_id,
+                    test_manifest_id=train_cfg.test_manifest_id,
+                    config_snapshot=train_cfg.freeze_record_path,
+                    training_complete=(ep_idx == train_cfg.num_episodes),
+                )
+                save_checkpoint(agent, best_model_path, best_meta)
+
+    if best_val_summary is not None and best_model_path.exists():
+        mark_checkpoint_complete(best_model_path)
+
+    final_meta = build_checkpoint_metadata(
+        algorithm="dqn",
+        reward_id=train_cfg.reward_id,
+        experiment=train_cfg.experiment,
+        training_run_seed=train_cfg.training_run_seed,
+        training_episodes_completed=train_cfg.num_episodes,
+        training_steps=agent.env_steps,
+        model_path=final_model_path,
+        validation_manifest_id=train_cfg.validation_manifest_id,
+        test_manifest_id=train_cfg.test_manifest_id,
+        config_snapshot=train_cfg.freeze_record_path,
+        training_complete=True,
+    )
+    saved_model, saved_meta = save_checkpoint(agent, final_model_path, final_meta)
+
+    return {
+        "algorithm": "dqn",
+        "run_stem": run_stem,
+        "episodes_completed": train_cfg.num_episodes,
+        "training_steps": agent.env_steps,
+        "final_model_path": str(saved_model),
+        "final_metadata_path": str(saved_meta),
+        "best_model_path": str(best_model_path) if best_val_summary else None,
+        "best_validation_summary": best_val_summary,
+        "log_csv": str(log_csv),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Train a masked DQN agent for MediAlloc.")
+    parser.add_argument("--experiment", choices=["A", "B"], default="A")
+    parser.add_argument("--reward", choices=["R1", "R2", "R3"], default="R1")
+    parser.add_argument("--seed", type=int, default=123)
+    parser.add_argument("--episodes", type=int, default=1_500)
+    parser.add_argument("--eval-freq", type=int, default=100)
+    parser.add_argument("--output-dir", default="models/dqn")
+    parser.add_argument("--log-dir", default="results/logs/dqn")
+    parser.add_argument("--freeze-record", default="results/freeze_record.json")
+    parser.add_argument("--val-manifest", default="data/scenario_manifests/validation_manifest.json")
+    parser.add_argument("--allow-unfrozen", action="store_true")
+    args = parser.parse_args()
+
+    result = train_dqn(
+        DQNTrainConfig(
+            experiment=args.experiment,
+            reward_id=args.reward,
+            training_run_seed=args.seed,
+            num_episodes=args.episodes,
+            eval_freq_episodes=args.eval_freq,
+            output_dir=args.output_dir,
+            log_dir=args.log_dir,
+            freeze_record_path=args.freeze_record,
+            validation_manifest_path=args.val_manifest,
+            allow_unfrozen=args.allow_unfrozen,
+        )
+    )
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()
