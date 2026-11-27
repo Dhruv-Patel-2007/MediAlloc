@@ -6,26 +6,45 @@
 `ICUEnvironment` is a standard Gymnasium environment representing a synthetic single-ICU bed allocation and triage Markov Decision Process (MDP).
 
 - **Observation Space:** `gymnasium.spaces.Box(low=0.0, high=3.0, shape=(13,), dtype=np.float32)`
-- **Action Space:** `gymnasium.spaces.Discrete(4)`
+- **Action Space:** `gymnasium.spaces.Discrete(4)` (implemented as `MaskedDiscrete` for uniform random-valid sampling)
   - `0`: Admit one waiting Critical patient (oldest first)
   - `1`: Admit one waiting Urgent patient (oldest first)
   - `2`: Admit one waiting Standard patient (oldest first)
   - `3`: `WAIT` (closes simulated hour, applies deterioration, advances clock, evaluates SLA and rewards, discharges recovered patients, generates new arrivals)
 
-## 2. Instantiation & Configuration
-```python
-from medialloc.environment import ICUEnvironment
+## 2. Instantiation & Factory Functions
+The environment can be created directly or resolved via standard factory methods compatible with Member 4's `resolve_env_factory()`:
 
-env = ICUEnvironment(
+```python
+from medialloc import make_env, create_env, ICUEnv, MediAllocEnv, ICUEnvironment
+
+# Standard factory creation:
+env = make_env(
     reward_id="R1",                # "R1", "R2", or "R3"
     B=10,                          # Optional explicit capacity; if None, sampled from {8, 10, 12}
     rho=1.0,                       # Optional explicit offered load; if None, sampled uniformly
     manifest_path=None,            # Path to validation or test scenario manifest
     E_S_rounded_override=41.3,     # Smoke-test only override when E_S_rounded is null in config
 )
+
+# Standard class aliases:
+# ICUEnv is an alias for ICUEnvironment
+# MediAllocEnv is an alias for ICUEnvironment
 ```
 
-## 3. Action Masks
+## 3. Reset Options & Explicit Precedence Rules
+The environment supports dynamic episode configuration through Gymnasium's `options` argument in `reset()`:
+
+```python
+obs, info = env.reset(seed=42, options={"bed_capacity": 12, "rho": 1.1, "reward_id": "R3"})
+```
+
+### Precedence Hierarchy:
+1. **Manifest Precedence (Highest):** If `manifest_path` is set, the manifest scenario parameters are the authoritative ground truth. Supplying conflicting `bed_capacity` or `rho` in `options` raises `ValueError`.
+2. **Pinned Constructor Precedence:** If $B$ or $\rho$ was explicitly pinned during `__init__` (e.g., `make_env(B=10)`), passing conflicting `bed_capacity` or `rho` in `options` raises `ValueError`.
+3. **Dynamic Training Mode Precedence:** When $B$ and $\rho$ are unpinned and no manifest is active, `options["bed_capacity"]` and `options["rho"]` override default uniform random sampling.
+
+## 4. Action Masks
 For integration with `sb3-contrib`'s `ActionMasker`:
 ```python
 mask = env.action_masks()  # np.ndarray shape (4,), dtype=bool
@@ -33,27 +52,13 @@ mask = env.action_masks()  # np.ndarray shape (4,), dtype=bool
 # mask[k] is True iff free_beds > 0 and queue[k] > 0.
 ```
 
-## 4. Reset & Step Signatures
-```python
-obs, info = env.reset(seed=42)
-# obs: shape (13,), float32
-# info: {"event": "reset", "B": 10, "rho": 1.0, ...}
-
-obs, reward, terminated, truncated, info = env.step(action)
-# Admission substeps (action in 0, 1, 2):
-#   reward == 0.0, terminated == False, truncated == False
-#   info: {"event": "admission", "patient_id": ..., "time_advanced": False, ...}
-#
-# WAIT (action == 3):
-#   Executes 6-step sequence (3a-3f).
-#   reward == R(t)
-#   truncated == True on the 336th measured WAIT step (terminated is always False).
-```
-
-## 5. Event Order (6 Sub-Steps of WAIT)
-1. **Step 3a:** Deterioration draws on unadmitted waiting queue using pre-increment age $w$.
-2. **Step 3b:** Clock progression ($w \leftarrow w + 1$ for waiting, $e \leftarrow e + 1$ for admitted).
-3. **Step 3c:** Strict SLA evaluation ($w > T_{\text{SLA}}$) and reward computation ($R_1, R_2, R_3$).
-4. **Step 3d:** Increment measured hour; if $t == 336$, return `truncated=True`.
-5. **Step 3e:** Discharge in-bed patients whose $e \ge S$, generate new Poisson arrivals for $t+1$.
-6. **Step 3f:** Return next decision observation.
+## 5. Info Dictionary Contract
+Every call to `reset()` and `step()` returns an enriched `info` dictionary satisfying cross-member baseline and agent requirements:
+- `hour` / `simulated_hour`: Current measured simulated hour ($0 \le t \le 336$).
+- `action_mask`: Boolean array of shape `(4,)`.
+- `free_beds`, `occupied_beds`, `bed_capacity`, `workload_rho`: Current capacity metrics.
+- `queue_counts`: Dictionary mapping class integers `{0: n_C, 1: n_U, 2: n_S}`.
+- `queue_heads`: Dictionary mapping `{0: head_p_C, 1: head_p_U, 2: head_p_S}` with `patient_id`, `waiting_age`, `arrival_hour`, `patient_class` (enables FCFS tie-breaking by lowest ID without leaking treatment durations).
+- `raw_max_wait_hours`: Dictionary `{0: w_max_C, 1: w_max_U, 2: w_max_S}` unclipped waiting hours (enables Severity-Weighted Greedy).
+- `episode_complete`: Strictly represents `bool(terminated or truncated)`.
+- `reward_breakdown`: Detailed component costs.

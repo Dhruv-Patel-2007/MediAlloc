@@ -7,60 +7,62 @@
 ### Request 1: Fixed Priority Policy Sharing
 - **Date:** 2026-11-27
 - **Target:** Member 2 (`src/medialloc/baselines/fixed_priority.py`)
-- **Context:** `ICUEnvironment._run_burn_in()` implements private Fixed Priority logic (Critical -> Urgent -> Standard -> WAIT, oldest first).
-- **Proposal:** Member 2's baseline should wrap or match this exact logic so that burn-in dynamics and baseline evaluation share identical transition characteristics.
-- **Integration Impact:** Ensures zero distribution shift between burn-in steady-state and baseline policy execution.
+- **Status:** **ADOPTED BY MEMBER 1**
+- **Resolution:** Member 1's `ICUEnvironment._fixed_priority_action()` now imports and delegates to Member 2's `fixed_priority_select_action(action_mask)`. Burn-in execution and Member 2's baseline policy now share identical transition dynamics.
 
 ---
 
 ### Request 2: Calibration of $E[S_{\text{rounded}}]$ and Hazard Parameters
 - **Date:** 2026-11-27
 - **Target:** Member 2 (`src/medialloc/evaluation/calibrate.py`, `results/freeze_record.json`)
+- **Status:** OPEN (Mandatory Phase 3 Freeze Gate)
 - **Context:** `configs/environment.yaml` holds `E_S_rounded: null`. `arrivals.py` raises `ConfigError` unless an explicit smoke-test override is supplied.
 - **Proposal:** Member 2 runs calibration to measure empirical $E[S_{\text{rounded}}]$ and calibrate $(p_{0,k}, T_{\text{haz},k})$ to 5–15% adverse rate at $\rho \ge 1.0$, writing to `freeze_record.json`. Member 1 will then populate the config before final training.
-- **Integration Impact:** Mandatory freeze gate for RL training.
 
 ---
 
 ### Request 3: Step Info Dictionary Schema
 - **Date:** 2026-11-27
 - **Target:** Members 2 & 5 (`tests/test_environment_contract.py`, `src/medialloc/metrics.py`)
-- **Context:** The environment returns raw quantities in `info`:
-  - On admission: `{"event": "admission", "patient_id": int, "patient_class": int, "simulated_hour": int, "time_advanced": False}`
-  - On WAIT: `{"event": "wait", "simulated_hour": int, "time_advanced": True, "measured_waits": int, "B": int, "rho": float, "reward_id": str, "reward": float, "reward_breakdown": dict, "queue_counts": dict, "bed_count": int, "free_beds": int, "adverse_counts": dict, "sla_breach_counts": dict, "arrivals_this_step": int, "discharged_count": int, "arrivals_last_24h": int, "truncated": bool}`
-- **Proposal:** Members 2 and 5 use these standardized keys. Raw quantities only; Member 5 computes cohort metrics (WAR, SLA) in `metrics.py`.
-- **Integration Impact:** Stable interface for testing and evaluation pipelines.
+- **Status:** **IMPLEMENTED BY MEMBER 1**
+- **Resolution:** `ICUEnvironment` outputs unified `info` dictionary containing `hour`, `action_mask`, `free_beds`, `occupied_beds`, `bed_capacity`, `workload_rho`, `queue_counts` (with integer class keys), `queue_heads` (for FCFS tie-breaking), `raw_max_wait_hours` (for Severity-Weighted Greedy), and `episode_complete` (`bool(terminated or truncated)`).
 
 ---
 
 ### Request 4: Scenario Manifest JSON Schema
 - **Date:** 2026-11-27
 - **Target:** Member 2 (`data/scenario_manifests/*.json`)
-- **Context:** `ICUEnvironment.reset()` with `manifest_path` parses scenario entries.
-- **Proposal:** Format manifests as a JSON list of dictionaries:
-  ```json
-  [
-    {"seed": 100001, "B": 10, "rho": 0.9, "episode_id": "val_001"}
-  ]
-  ```
-- **Integration Impact:** Allows deterministic evaluation runs across all 8 policies.
+- **Status:** **ADOPTED BY MEMBER 1**
+- **Resolution:** Member 1's `_load_manifest_scenario()` strictly parses Member 2's schema: top-level `"scenarios"` list with `scenario_id`, `bed_capacity`, `workload_rho`, `scenario_seed`, `burn_in_hours=168`, `measured_hours=336`, enforcing boolean rejection and duplicate detection.
 
 ---
 
-### Request 5: Seed Range Agreement
+### Request 5: Seed Range Agreement & Manifest Alignment
 - **Date:** 2026-11-27
 - **Target:** Members 2, 3, 4 (`configs/scenarios.yaml`)
-- **Context:** 3-tier seed separation guards in `ICUEnvironment.reset()` require agreed non-overlapping intervals:
+- **Status:** **ALIGNED IN CONFIG**
+- **Resolution:** Member 1's `scenarios.yaml` has been updated to match Member 2's manifest seeds:
+  - Validation: `[100000, 199999]` (encloses `[100001..100075]`)
+  - Test: `[200000, 299999]` (encloses `[200001..200075]`)
   - Training: `[0, 99999]`
-  - Validation: `[100000, 149999]`
-  - Test: `[150000, 199999]`
-- **Proposal:** Confirm these boundaries before environment freeze.
+
+---
+
+### Request 1.5: Training Seed Stream Isolation & Inventory
+- **Date:** 2026-11-27
+- **Target:** Member 4 (`src/medialloc/training/_common.py`)
+- **Status:** OPEN (Required for Freeze Gate Certification)
+- **Context:** Member 2's freeze-gate requirement `validate_manifest_disjointness(..., require_full_isolation=True)` raises `ValueError` unless an explicit inventory of training episode seeds is verified disjoint from validation and test manifests.
+- **Proposal:**
+  1. Member 4 ensures `EpisodeSeedStream.next_episode_spec()` generates seeds within $[0, 99999]$ or applies rejection filtering against validation/test sets.
+  2. Member 4 exports an inventory of drawn training episode seeds so Member 2 can certify `fully_isolated=True`.
 
 ---
 
 ### Request 6: Exclusion of Carryover Patients from Metrics
 - **Date:** 2026-11-27
 - **Target:** Member 5 (`src/medialloc/metrics.py`)
+- **Status:** PENDING MEMBER 5
 - **Context:** Patients arriving during the 168-hour burn-in are flagged with `is_burn_in_patient=True`.
 - **Proposal:** Member 5's metric aggregators must filter out burn-in carryover patients from cohort numerators and denominators.
 
@@ -69,13 +71,12 @@
 ### Request 7: Requirements.txt Synchronization
 - **Date:** 2026-11-27
 - **Target:** Team
-- **Context:** Dependencies defined in `pyproject.toml`.
-- **Proposal:** Keep `requirements.txt` strictly in sync with `pyproject.toml`.
+- **Status:** ACKNOWLEDGED
 
 ---
 
 ### Request 8: Do Not Wrap ICUEnvironment with TimeLimit
 - **Date:** 2026-11-27
 - **Target:** Member 4 (`src/medialloc/agents/ppo.py`, `src/medialloc/agents/dqn.py`)
-- **Context:** `ICUEnvironment` natively terminates at step 336 with `truncated=True`.
-- **Proposal:** Do not use `gymnasium.wrappers.TimeLimit` on `ICUEnvironment` to prevent double-truncation conflicts with `MaskablePPO`.
+- **Status:** CONFIRMED COMPATIBLE WITH MEMBER 4
+- **Resolution:** Member 4's `run_episode` uses native Gymnasium `truncated` signal without adding `TimeLimit`.
