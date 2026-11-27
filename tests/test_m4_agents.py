@@ -217,10 +217,12 @@ def test_episode_seed_stream_and_freeze_gate(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="Mandatory Freeze Gate"):
         ensure_freeze_gate(tmp_path / "missing_freeze.json", allow_unfrozen=False)
 
-    stream_a = EpisodeSeedStream(training_run_seed=77, experiment="A")
+    stream_a = EpisodeSeedStream(training_run_seed=77, experiment="A", excluded_seeds={5, 10, 100001})
     specs = [stream_a.next_episode_spec() for _ in range(30)]
     seeds = [s["seed"] for s in specs]
     assert len(set(seeds)) == len(seeds)
+    assert all(0 <= s <= 99_999 for s in seeds)
+    assert all(s not in {5, 10, 100001} for s in seeds)
     assert all(s["bed_capacity"] in (8, 10, 12) for s in specs)
     assert all(0.5 <= s["rho"] <= 1.3 for s in specs)
 
@@ -428,3 +430,59 @@ def test_benchmark_tensorboard_and_gymnasium_checker(tmp_path: Path) -> None:
     )
     assert any((tb_root / "dqn").rglob("events.out.tfevents.*"))
     assert any((tb_root / "ppo").rglob("events.out.tfevents.*"))
+
+
+def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
+    import sys
+    import types
+    from medialloc.training._common import evaluate_on_scenarios, resolve_env_factory
+    from medialloc.training.run_wave import _clean_yaml_algo_section
+
+    # 1. resolve_env_factory recognizes `ICUEnvironment` and forwards B/rho/E_S_rounded_override.
+    class FakeICUEnvironment(MockMediAllocEnv):
+        def __init__(self, reward_id: str = "R1", B: int | None = None, rho: float | None = None, E_S_rounded_override: float | None = None):
+            super().__init__(episode_len=4)
+            self.reward_id = reward_id
+            self.B = B
+            self.rho = rho
+            self.E_S_rounded_override = E_S_rounded_override
+
+    fake_mod = types.ModuleType("medialloc.environment")
+    fake_mod.ICUEnvironment = FakeICUEnvironment  # type: ignore[attr-defined]
+    prev = sys.modules.get("medialloc.environment")
+    sys.modules["medialloc.environment"] = fake_mod
+    try:
+        factory = resolve_env_factory(reward_id="R2", E_S_rounded_override=41.3)
+        inst = factory(B=10, rho=0.9)
+        assert isinstance(inst, FakeICUEnvironment)
+        assert inst.reward_id == "R2"
+        assert inst.B == 10 and inst.rho == 0.9
+        assert inst.E_S_rounded_override == 41.3
+    finally:
+        if prev is None:
+            sys.modules.pop("medialloc.environment", None)
+        else:
+            sys.modules["medialloc.environment"] = prev
+
+    # 2. evaluate_on_scenarios supports Member 2's scenario_seed / bed_capacity / workload_rho keys.
+    seen_inits: list[tuple[int | None, float | None]] = []
+
+    def _m2_factory(B: int | None = None, rho: float | None = None) -> MockMediAllocEnv:
+        seen_inits.append((B, rho))
+        return MockMediAllocEnv(episode_len=4)
+
+    summary = evaluate_on_scenarios(
+        policy_fn=lambda _o, m: int(np.flatnonzero(m)[0]),
+        env_factory=_m2_factory,
+        scenarios=[{"scenario_seed": 100001, "bed_capacity": 8, "workload_rho": 0.6}],
+    )
+    assert summary["num_scenarios"] == 1
+    assert seen_inits == [(8, 0.6)]
+    assert summary["episodes"][0]["seed"] == 100001
+
+    # 3. _clean_yaml_algo_section drops Member 1's `null` stubs and maps key aliases.
+    cleaned = _clean_yaml_algo_section(
+        {"hidden_sizes": [128, 128], "learning_rate": None, "replay_buffer_size": None, "gamma": 0.99},
+        {"hidden_sizes": "hidden_dims", "replay_buffer_size": "buffer_capacity"},
+    )
+    assert cleaned == {"hidden_dims": [128, 128], "gamma": 0.99}
