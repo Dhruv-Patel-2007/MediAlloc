@@ -600,3 +600,142 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     )
     assert Path(ppo_res["seed_inventory_path"]).exists()
     assert load_metadata(ppo_res["final_metadata_path"]).validation_manifest_id == "validation_manifest_v1"
+
+
+def test_real_icu_environment_integration(tmp_path: Path) -> None:
+    """Real ICUEnvironment integration test (auto-runs once feat/env is available)."""
+    env_mod = pytest.importorskip("medialloc.environment")
+    import yaml
+    from medialloc.agents import resolve_action_mask
+    from medialloc.training._common import (
+        collect_calibration_seeds,
+        collect_training_seeds_from_logs,
+        load_scenario_manifest,
+        resolve_env_factory,
+    )
+    from medialloc.training.checkpoint import load_metadata
+    from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
+    from medialloc.training.train_ppo import PPOTrainConfig, train_ppo
+
+    env_yaml = Path("configs/environment.yaml")
+    if not env_yaml.exists():
+        pytest.skip("configs/environment.yaml not present in workspace.")
+
+    env_cfg = yaml.safe_load(env_yaml.read_text(encoding="utf-8")) or {}
+    e_s_override = 41.3 if env_cfg.get("E_S_rounded") is None else None
+    allow_unfrozen = not Path("results/freeze_record.json").exists()
+
+    # 1. resolve_env_factory() resolves Member 1's actual ICUEnvironment.
+    factory = resolve_env_factory(reward_id="R1", E_S_rounded_override=e_s_override)
+    env = factory()
+    assert isinstance(env, env_mod.ICUEnvironment)
+
+    try:
+        # 2. reset(seed=..., options=...), (13,) float32 obs, (4,) bool mask, and 5-tuple step().
+        obs, reset_info = env.reset(
+            seed=42,
+            options={"bed_capacity": 8, "rho": 0.65, "reward_id": "R2"},
+        )
+        assert obs.shape == (13,) and obs.dtype == np.float32
+        assert reset_info["bed_capacity"] == 8
+        assert abs(float(reset_info["workload_rho"]) - 0.65) < 1e-9
+        assert reset_info["reward_id"] == "R2"
+
+        mask = resolve_action_mask(env, info=reset_info)
+        assert mask.shape == (4,) and mask.dtype == bool and bool(mask[3]) is True
+        action = int(np.flatnonzero(mask)[0])
+        step_out = env.step(action)
+        assert len(step_out) == 5
+        next_obs, reward, terminated, truncated, step_info = step_out
+        assert next_obs.shape == (13,) and next_obs.dtype == np.float32
+        assert isinstance(reward, float)
+        assert isinstance(terminated, bool) and isinstance(truncated, bool)
+        assert "action_mask" in step_info
+    finally:
+        env.close()
+
+    val_manifest = Path("data/scenario_manifests/validation_manifest.json")
+    test_manifest = Path("data/scenario_manifests/test_manifest.json")
+    val_subset = load_scenario_manifest(val_manifest)[:2] if val_manifest.exists() else [101]
+
+    # 3. Short DQN smoke-training session on real ICUEnvironment.
+    dqn_res = train_dqn(
+        DQNTrainConfig(
+            experiment="A",
+            reward_id="R1",
+            training_run_seed=42,
+            num_episodes=2,
+            eval_freq_episodes=2,
+            output_dir=str(tmp_path / "models" / "dqn"),
+            log_dir=str(tmp_path / "logs" / "dqn"),
+            E_S_rounded_override=e_s_override,
+            allow_unfrozen=allow_unfrozen,
+        ),
+        dqn_cfg=DQNConfig(min_buffer_size=16, batch_size=16, seed=42),
+        validation_scenarios=val_subset,
+    )
+    assert dqn_res["episodes_completed"] == 2
+    assert Path(dqn_res["seed_inventory_path"]).exists()
+
+    # 4. Short MaskablePPO smoke-training session on real ICUEnvironment + ActionMasker.
+    ppo_res = train_ppo(
+        PPOTrainConfig(
+            experiment="A",
+            reward_id="R1",
+            training_run_seed=42,
+            total_timesteps=32,
+            eval_freq_steps=32,
+            output_dir=str(tmp_path / "models" / "ppo"),
+            log_dir=str(tmp_path / "logs" / "ppo"),
+            E_S_rounded_override=e_s_override,
+            allow_unfrozen=allow_unfrozen,
+        ),
+        ppo_cfg=PPOConfig(n_steps=16, batch_size=8, n_epochs=2, seed=42),
+        validation_scenarios=val_subset,
+    )
+    assert ppo_res["training_steps"] >= 32
+    assert Path(ppo_res["seed_inventory_path"]).exists()
+
+    # 5. Seed inventory bounds + disjointness against Member 2 manifests & calibration seeds.
+    all_train_seeds = collect_training_seeds_from_logs(tmp_path / "logs")
+    assert len(all_train_seeds) >= 2
+    assert all(0 <= s <= 99_999 for s in all_train_seeds)
+
+    if val_manifest.exists() and test_manifest.exists():
+        val_json = json.loads(val_manifest.read_text(encoding="utf-8"))
+        test_json = json.loads(test_manifest.read_text(encoding="utf-8"))
+        cal_seeds = sorted(collect_calibration_seeds("results/freeze_record.json", "results/calibration_report.json"))
+        try:
+            from medialloc.evaluation.calibrate import validate_manifest_disjointness
+
+            report = validate_manifest_disjointness(
+                val_json,
+                test_json,
+                training_seeds=all_train_seeds,
+                calibration_seeds=cal_seeds,
+                require_full_isolation=True,
+            )
+            assert report.fully_isolated is True
+        except ImportError:
+            pass
+
+        # 6. Manifest-based evaluation & manifest_id verification.
+        assert load_metadata(dqn_res["best_model_path"]).validation_manifest_id == val_json["manifest_id"]
+        assert load_metadata(ppo_res["best_model_path"]).validation_manifest_id == val_json["manifest_id"]
+        dqn_eval = evaluate_dqn(
+            dqn_res["best_model_path"],
+            scenarios=load_scenario_manifest(val_manifest)[:2],
+            manifest_path=val_manifest,
+            E_S_rounded_override=e_s_override,
+            require_training_complete=True,
+        )
+        ppo_eval = evaluate_ppo(
+            ppo_res["best_model_path"],
+            scenarios=load_scenario_manifest(test_manifest)[:2],
+            manifest_path=test_manifest,
+            E_S_rounded_override=e_s_override,
+            require_training_complete=True,
+        )
+        assert dqn_eval["num_scenarios"] == 2
+        assert ppo_eval["num_scenarios"] == 2
+        assert ppo_eval["max_invalid_action_prob"] == 0.0
