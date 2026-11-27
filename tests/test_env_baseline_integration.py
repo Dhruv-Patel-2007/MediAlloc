@@ -312,3 +312,34 @@ class TestBaselinesWithLiveICUEnvironment:
             assert found_reserved_state, "Expected to encounter free_beds==1 with non-Critical waiting."
         finally:
             env.close()
+
+    def test_severity_greedy_readme_import_path_works_live(self) -> None:
+        """Verify README §2.1 & §3 path `medialloc.baselines.severity_greedy` matches compatibility paths."""
+        from medialloc.baselines.severity_greedy import (
+            SeverityWeightedGreedyPolicy as CanonicalPolicy,
+            greedy_select_action as canonical_fn,
+        )
+        from medialloc.baselines.greedy import (
+            SeverityWeightedGreedyPolicy as CompatPolicy,
+            greedy_select_action as compat_fn,
+        )
+
+        assert CanonicalPolicy is SeverityWeightedGreedyPolicy
+        assert CanonicalPolicy is CompatPolicy
+        assert canonical_fn is compat_fn
+
+        env = ICUEnvironment(
+            reward_id="R1",
+            B=10,
+            rho=1.2,
+            E_S_rounded_override=SMOKE_E_S_ROUNDED,
+        )
+        try:
+            obs, info = env.reset(seed=26)
+            mask = env.action_masks()
+            act_canon = CanonicalPolicy().select_action(obs, mask, info=info)
+            act_compat = CompatPolicy().select_action(obs, mask, info=info)
+            assert act_canon == act_compat
+            assert bool(mask[act_canon]) is True
+        finally:
+            env.close()

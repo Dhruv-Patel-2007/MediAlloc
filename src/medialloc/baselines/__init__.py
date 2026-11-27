@@ -6,7 +6,7 @@ Contains all five rule-based and heuristic baseline policies:
 1. Random-Valid (random_valid.py)
 2. Fixed Priority (fixed_priority.py)
 3. First-Come, First-Served (fcfs.py)
-4. Severity-Weighted Greedy (greedy.py)
+4. Severity-Weighted Greedy (severity_greedy.py)
 5. Reservation (reservation.py)
 """
 
@@ -19,7 +19,7 @@ from medialloc.baselines.fcfs import (
     FCFSPolicy,
     fcfs_select_action,
 )
-from medialloc.baselines.greedy import (
+from medialloc.baselines.severity_greedy import (
     SeverityWeightedGreedyPolicy,
     greedy_select_action,
 )

@@ -411,6 +411,33 @@ class TestBaselineAPIParity:
             assert hasattr(baselines_module, symbol), f"baselines missing export: {symbol}"
             assert symbol in baselines_module.__all__, f"baselines.__all__ missing: {symbol}"
 
+    def test_severity_greedy_readme_module_import_compatibility(self):
+        """
+        README §2.1 & §3 specify severity_greedy.py, while Phase 2 code/tests also use
+        medialloc.baselines.greedy. Both module paths and package exports must expose
+        identical objects and behavior.
+        """
+        from medialloc.baselines.severity_greedy import (
+            SeverityWeightedGreedyPolicy as CanonicalGreedyPolicy,
+            greedy_select_action as canonical_greedy_select,
+        )
+        from medialloc.baselines.greedy import (
+            SeverityWeightedGreedyPolicy as ShimGreedyPolicy,
+            greedy_select_action as shim_greedy_select,
+        )
+
+        assert CanonicalGreedyPolicy is SeverityWeightedGreedyPolicy
+        assert CanonicalGreedyPolicy is ShimGreedyPolicy
+        assert canonical_greedy_select is greedy_select_action
+        assert canonical_greedy_select is shim_greedy_select
+
+        mask = np.array([True, False, True, True])
+        raw_waits = {0: 4.0, 2: 10.0}
+        assert canonical_greedy_select(mask, raw_max_wait_hours=raw_waits) == 0
+        assert CanonicalGreedyPolicy().select_action(
+            np.zeros(13, dtype=np.float32), mask, info={"raw_max_wait_hours": raw_waits}
+        ) == 0
+
 
 # ==============================================================================
 # 5. Strict Validation Regression Tests
