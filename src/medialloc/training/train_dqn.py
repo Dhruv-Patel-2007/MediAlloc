@@ -15,12 +15,16 @@ from medialloc.agents.dqn import DQNAgent, DQNConfig
 from medialloc.training._common import (
     EpisodeSeedStream,
     append_csv_row,
-    call_env_factory,
+    collect_calibration_seeds,
     collect_manifest_seeds,
     ensure_freeze_gate,
     evaluate_on_scenarios,
+    export_training_seed_inventory,
+    load_manifest_id,
     load_scenario_manifest,
+    load_training_seed_bounds,
     resolve_env_factory,
+    resolve_validation_manifest_for_scenarios,
     run_episode,
     selection_score,
 )
@@ -43,10 +47,14 @@ class DQNTrainConfig:
     output_dir: str = "models/dqn"
     log_dir: str = "results/logs/dqn"
     freeze_record_path: str = "results/freeze_record.json"
+    calibration_report_path: str = "results/calibration_report.json"
+    scenarios_config_path: str = "configs/scenarios.yaml"
     validation_manifest_path: str = "data/scenario_manifests/validation_manifest.json"
+    test_manifest_path: str = "data/scenario_manifests/test_manifest.json"
     validation_manifest_id: str = "val_manifest_v1"
     test_manifest_id: str = "test_manifest_v1"
     tensorboard_log: str | None = None
+    E_S_rounded_override: float | None = None
     allow_unfrozen: bool = False
 
 
@@ -68,21 +76,36 @@ def train_dqn(
         cfg.seed = train_cfg.training_run_seed
 
     agent = DQNAgent(cfg)
-    excluded = collect_manifest_seeds(train_cfg.validation_manifest_path)
+    seed_min, seed_max = load_training_seed_bounds(train_cfg.scenarios_config_path)
+    excluded = (
+        collect_manifest_seeds(train_cfg.validation_manifest_path, train_cfg.test_manifest_path)
+        | collect_calibration_seeds(train_cfg.freeze_record_path, train_cfg.calibration_report_path)
+    )
     seed_stream = EpisodeSeedStream(
         training_run_seed=train_cfg.training_run_seed,
         experiment=train_cfg.experiment,
+        seed_min=seed_min,
+        seed_max=seed_max,
         excluded_seeds=excluded,
     )
-    factory = resolve_env_factory(env_factory, reward_id=train_cfg.reward_id)
+    factory = resolve_env_factory(
+        env_factory,
+        reward_id=train_cfg.reward_id,
+        E_S_rounded_override=train_cfg.E_S_rounded_override,
+    )
 
     val_scenarios = validation_scenarios
     val_path = Path(train_cfg.validation_manifest_path)
     if val_scenarios is None and val_path.exists():
         val_scenarios = load_scenario_manifest(val_path)
+    val_eval_manifest_path = resolve_validation_manifest_for_scenarios(val_scenarios, val_path)
+
+    val_manifest_id = load_manifest_id(val_path, train_cfg.validation_manifest_id)
+    test_manifest_id = load_manifest_id(train_cfg.test_manifest_path, train_cfg.test_manifest_id)
 
     run_stem = f"exp{train_cfg.experiment}_{train_cfg.reward_id}_seed{train_cfg.training_run_seed}"
     log_csv = Path(train_cfg.log_dir) / f"{run_stem}_episodes.csv"
+    seed_inv_path = Path(train_cfg.log_dir) / f"{run_stem}_seed_inventory.json"
     if log_csv.exists():
         log_csv.unlink()
     out_dir = Path(train_cfg.output_dir)
@@ -113,30 +136,22 @@ def train_dqn(
         if step_metrics is not None:
             step_losses.append(step_metrics["loss"])
 
+    train_env = factory()
     try:
         for ep_idx in range(1, train_cfg.num_episodes + 1):
             spec = seed_stream.next_episode_spec()
             step_losses: list[float] = []
-            env = call_env_factory(
-                factory,
-                B=spec["bed_capacity"],
-                rho=spec["rho"],
-                reward_id=train_cfg.reward_id,
+            ep_summary = run_episode(
+                train_env,
+                policy_fn=lambda o, m: agent.select_action(o, m, deterministic=False),
+                seed=spec["seed"],
+                options={
+                    "bed_capacity": spec["bed_capacity"],
+                    "rho": spec["rho"],
+                    "reward_id": train_cfg.reward_id,
+                },
+                on_step=_on_step,
             )
-            try:
-                ep_summary = run_episode(
-                    env,
-                    policy_fn=lambda o, m: agent.select_action(o, m, deterministic=False),
-                    seed=spec["seed"],
-                    options={
-                        "bed_capacity": spec["bed_capacity"],
-                        "rho": spec["rho"],
-                        "reward_id": train_cfg.reward_id,
-                    },
-                    on_step=_on_step,
-                )
-            finally:
-                env.close()
 
             mean_loss = float(np.mean(step_losses)) if step_losses else None
             append_csv_row(
@@ -172,6 +187,7 @@ def train_dqn(
                     env_factory=factory,
                     scenarios=val_scenarios,
                     reward_id=train_cfg.reward_id,
+                    manifest_path=val_eval_manifest_path,
                 )
                 if tb_writer is not None:
                     tb_writer.add_scalar("eval/val_mean_return", val_summary["mean_return"], ep_idx)
@@ -189,18 +205,32 @@ def train_dqn(
                         training_episodes_completed=ep_idx,
                         training_steps=agent.env_steps,
                         model_path=best_model_path,
-                        validation_manifest_id=train_cfg.validation_manifest_id,
-                        test_manifest_id=train_cfg.test_manifest_id,
+                        validation_manifest_id=val_manifest_id,
+                        test_manifest_id=test_manifest_id,
                         config_snapshot=train_cfg.freeze_record_path,
                         training_complete=(ep_idx == train_cfg.num_episodes),
                     )
                     save_checkpoint(agent, best_model_path, best_meta)
     finally:
+        train_env.close()
         if tb_writer is not None:
             tb_writer.close()
 
     if best_val_summary is not None and best_model_path.exists():
         mark_checkpoint_complete(best_model_path)
+
+    saved_inv = export_training_seed_inventory(
+        seed_stream.drawn_seeds,
+        seed_inv_path,
+        metadata={
+            "algorithm": "dqn",
+            "experiment": train_cfg.experiment,
+            "reward_id": train_cfg.reward_id,
+            "training_run_seed": train_cfg.training_run_seed,
+            "seed_min": seed_min,
+            "seed_max": seed_max,
+        },
+    )
 
     final_meta = build_checkpoint_metadata(
         algorithm="dqn",
@@ -210,8 +240,8 @@ def train_dqn(
         training_episodes_completed=train_cfg.num_episodes,
         training_steps=agent.env_steps,
         model_path=final_model_path,
-        validation_manifest_id=train_cfg.validation_manifest_id,
-        test_manifest_id=train_cfg.test_manifest_id,
+        validation_manifest_id=val_manifest_id,
+        test_manifest_id=test_manifest_id,
         config_snapshot=train_cfg.freeze_record_path,
         training_complete=True,
     )
@@ -222,6 +252,8 @@ def train_dqn(
         "run_stem": run_stem,
         "episodes_completed": train_cfg.num_episodes,
         "training_steps": agent.env_steps,
+        "training_seeds_count": len(seed_stream.drawn_seeds),
+        "seed_inventory_path": str(saved_inv),
         "final_model_path": str(saved_model),
         "final_metadata_path": str(saved_meta),
         "best_model_path": str(best_model_path) if best_val_summary else None,
@@ -241,7 +273,10 @@ def main() -> None:
     parser.add_argument("--log-dir", default="results/logs/dqn")
     parser.add_argument("--freeze-record", default="results/freeze_record.json")
     parser.add_argument("--val-manifest", default="data/scenario_manifests/validation_manifest.json")
+    parser.add_argument("--test-manifest", default="data/scenario_manifests/test_manifest.json")
+    parser.add_argument("--scenarios-config", default="configs/scenarios.yaml")
     parser.add_argument("--tb-log", default=None, help="Optional TensorBoard log directory.")
+    parser.add_argument("--e-s-rounded-override", type=float, default=None, help="Smoke-test only E[S_rounded] override.")
     parser.add_argument("--allow-unfrozen", action="store_true")
     args = parser.parse_args()
 
@@ -255,8 +290,11 @@ def main() -> None:
             output_dir=args.output_dir,
             log_dir=args.log_dir,
             freeze_record_path=args.freeze_record,
+            scenarios_config_path=args.scenarios_config,
             validation_manifest_path=args.val_manifest,
+            test_manifest_path=args.test_manifest,
             tensorboard_log=args.tb_log,
+            E_S_rounded_override=args.e_s_rounded_override,
             allow_unfrozen=args.allow_unfrozen,
         )
     )
