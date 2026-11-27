@@ -34,13 +34,14 @@ class _BaseMockMediAllocEnv(gym.Env):
 
     metadata = {"render_modes": []}
 
-    def __init__(self, episode_len: int = 8) -> None:
+    def __init__(self, episode_len: int = 8, start_all_valid: bool = False) -> None:
         super().__init__()
         self.observation_space = gym.spaces.Box(
             low=0.0, high=3.0, shape=(13,), dtype=np.float32
         )
         self.action_space = gym.spaces.Discrete(4)
         self._episode_len = episode_len
+        self._start_all_valid = start_all_valid
         self._step_count = 0
         self._rng = np.random.default_rng(0)
         self._mask = np.array([True, False, True, True], dtype=bool)
@@ -69,6 +70,8 @@ class _BaseMockMediAllocEnv(gym.Env):
         self._rng = np.random.default_rng(seed)
         self._step_count = 0
         self._obs, self._mask = self._sample_state()
+        if self._start_all_valid:
+            self._mask = np.array([True, True, True, True], dtype=bool)
         return self._obs.copy(), {"action_mask": self._mask.copy()}
 
     def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict]:
@@ -366,3 +369,62 @@ def test_truncation_bootstrap_info_mask_and_log_overwrite(tmp_path: Path) -> Non
         )
     ppo_lines = Path(ppo_out["log_csv"]).read_text(encoding="utf-8").strip().splitlines()
     assert len(ppo_lines) == 3  # header + 2 episodes (not 4)
+
+
+def test_benchmark_tensorboard_and_gymnasium_checker(tmp_path: Path) -> None:
+    from gymnasium.utils.env_checker import check_env
+    from medialloc.training.run_wave import benchmark_throughput
+    from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
+    from medialloc.training.train_ppo import PPOTrainConfig, RandomizedTrainingEnv, train_ppo
+
+    # 1. RandomizedTrainingEnv passes official Gymnasium env_checker.
+    wrapped = RandomizedTrainingEnv(
+        MockMediAllocEnv(episode_len=4, start_all_valid=True),
+        seed_stream=EpisodeSeedStream(training_run_seed=5, experiment="A"),
+        reward_id="R1",
+    )
+    check_env(wrapped, skip_render_check=True)
+
+    # 2. Throughput benchmark reports positive steps/sec across env, DQN, and PPO.
+    bench = benchmark_throughput(
+        env_factory=lambda: MockMediAllocEnv(episode_len=8),
+        env_steps=64,
+        dqn_steps=64,
+        ppo_steps=32,
+        seed=5,
+    )
+    assert bench["env_steps_per_sec"] > 0
+    assert bench["dqn_steps_per_sec"] > 0
+    assert bench["ppo_steps_per_sec"] > 0
+
+    # 3. Optional TensorBoard logging writes event files for both DQN and PPO.
+    tb_root = tmp_path / "tb"
+    train_dqn(
+        DQNTrainConfig(
+            training_run_seed=99,
+            num_episodes=2,
+            eval_freq_episodes=2,
+            output_dir=str(tmp_path / "dqn_m"),
+            log_dir=str(tmp_path / "dqn_l"),
+            tensorboard_log=str(tb_root / "dqn"),
+            allow_unfrozen=True,
+        ),
+        dqn_cfg=DQNConfig(min_buffer_size=4, batch_size=4),
+        env_factory=lambda: MockMediAllocEnv(episode_len=4),
+        validation_scenarios=[101],
+    )
+    train_ppo(
+        PPOTrainConfig(
+            training_run_seed=99,
+            total_timesteps=16,
+            eval_freq_steps=16,
+            output_dir=str(tmp_path / "ppo_m"),
+            log_dir=str(tmp_path / "ppo_l"),
+            tensorboard_log=str(tb_root / "ppo"),
+            allow_unfrozen=True,
+        ),
+        ppo_cfg=PPOConfig(n_steps=8, batch_size=4, n_epochs=2),
+        env_factory=lambda: MockMediAllocEnv(episode_len=4),
+    )
+    assert any((tb_root / "dqn").rglob("events.out.tfevents.*"))
+    assert any((tb_root / "ppo").rglob("events.out.tfevents.*"))
