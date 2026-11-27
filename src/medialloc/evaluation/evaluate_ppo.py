@@ -83,6 +83,7 @@ def main() -> None:
     parser.add_argument("--manifest", help="Path to validation/test scenario manifest JSON.")
     parser.add_argument("--seeds", type=int, nargs="+", help="Unseen integer seeds to test.")
     parser.add_argument("--device", default="auto", help="Torch device (auto, cpu, cuda).")
+    parser.add_argument("--require-complete", action="store_true")
     parser.add_argument("--out", help="Optional output JSON path.")
     args = parser.parse_args()
 
@@ -91,6 +92,7 @@ def main() -> None:
         manifest_path=args.manifest,
         unseen_seeds=args.seeds,
         device=args.device,
+        require_training_complete=args.require_complete,
         output_json=args.out,
     )
     print(
