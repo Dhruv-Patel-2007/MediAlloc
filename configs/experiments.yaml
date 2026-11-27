@@ -1,0 +1,77 @@
+# MediAlloc v3.3.2 — Experiments Configuration
+# Owner: Member 1 (Environment & Integration Lead)
+# README reference: §9.3 (Staged Run Matrix, Waves 1-3)
+#
+# This file defines training-run seeds and episode budgets.
+# Hyperparameter stubs are marked TODO for Members 3 and 4.
+# Do NOT replace stub values with guessed tuned parameters.
+# Members 3 and 4 must fill in and approve all TODO sections.
+
+# ---------------------------------------------------------------------------
+# Training-Run Seeds (§9.2 Tier 1)
+# 3 independent seeds per algorithm, used to control:
+#   - Neural network weight initialisation (DQN, PPO)
+#   - Q-table tie-breaking (Q-Learning)
+#   - Exploration schedule initialisation
+#   - Master SeedSequence stream for training-episode generation
+# README: "measure training stability: mean ± std across 3 seeds"
+# ---------------------------------------------------------------------------
+
+wave1_training_run_seeds: [42, 123, 7]      # Wave 1: Exp A, R1, all 3 algorithms
+wave2_training_run_seeds: [42, 123, 7]      # Wave 2: best algo on R2 and R3
+wave3_training_run_seeds: [42, 123, 7]      # Wave 3: Exp B workload generalisation
+
+# ---------------------------------------------------------------------------
+# Episode Budgets
+# Set to null until Members 3/4 benchmark steps/sec and determine feasibility.
+# README §2.2: "compute budgets must be calibrated after benchmarking steps/sec"
+# ---------------------------------------------------------------------------
+
+episode_budget_wave1: null    # TODO Member 3/4: set after benchmarking (e.g. 1200–10000)
+episode_budget_wave2: null    # TODO Member 3/4
+episode_budget_wave3: null    # TODO Member 3/4
+
+# ---------------------------------------------------------------------------
+# Q-Learning Hyperparameters (Member 3 TODO)
+# README §8.2: "masked tabular Q-Learning with epsilon-greedy exploration"
+# ---------------------------------------------------------------------------
+
+q_learning:
+  alpha: null              # TODO Member 3: learning rate (e.g. 0.1–0.5)
+  epsilon_start: null      # TODO Member 3: initial exploration rate (e.g. 1.0)
+  epsilon_min: null        # TODO Member 3: minimum exploration rate (e.g. 0.05)
+  epsilon_decay: null      # TODO Member 3: decay schedule
+  fallback_visit_threshold: 5   # README §8.2: "visit count < 5 → fallback to Fixed Priority"
+
+# ---------------------------------------------------------------------------
+# DQN Hyperparameters (Member 4 TODO)
+# README §8.2: MLP 13→128→128→4; replay buffer; target network
+# ---------------------------------------------------------------------------
+
+dqn:
+  hidden_sizes: [128, 128]  # README §8.2: "13 -> 128 -> 128 -> 4"
+  learning_rate: null       # TODO Member 4
+  batch_size: null          # TODO Member 4
+  replay_buffer_size: null  # TODO Member 4
+  target_update_freq: null  # TODO Member 4: steps between theta- syncs
+  epsilon_start: null       # TODO Member 4
+  epsilon_min: null         # TODO Member 4
+  epsilon_decay_steps: null # TODO Member 4
+  gamma: 0.99               # README §6: discount factor (do not change)
+
+# ---------------------------------------------------------------------------
+# MaskablePPO Hyperparameters (Member 4 TODO)
+# README §8.2: sb3-contrib MaskablePPO with ActionMasker
+# ---------------------------------------------------------------------------
+
+ppo:
+  learning_rate: null       # TODO Member 4
+  n_steps: null             # TODO Member 4: rollout buffer steps
+  batch_size: null          # TODO Member 4
+  n_epochs: null            # TODO Member 4
+  gamma: 0.99               # README §6: discount factor (do not change)
+  clip_range: null          # TODO Member 4
+  ent_coef: null            # TODO Member 4
+  # NOTE: Do NOT wrap ICUEnvironment with TimeLimit.
+  # Truncation at step 336 is handled natively by the environment.
+  # See docs/interface_requests.md Interface Request 8.
