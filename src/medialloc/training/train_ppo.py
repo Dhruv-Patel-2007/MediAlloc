@@ -63,6 +63,12 @@ class RandomizedTrainingEnv(gym.Wrapper):
         seed: int | None = None,
         options: dict[str, Any] | None = None,
     ) -> tuple[np.ndarray, dict[str, Any]]:
+        if seed is not None:
+            self.seed_stream = EpisodeSeedStream(
+                training_run_seed=int(seed),
+                experiment=self.seed_stream.experiment,
+                bed_choices=self.seed_stream.bed_choices,
+            )
         spec = self.seed_stream.next_episode_spec()
         self._current_spec = spec
         self._ep_return = 0.0
@@ -180,6 +186,7 @@ class PPOTrainConfig:
     validation_manifest_path: str = "data/scenario_manifests/validation_manifest.json"
     validation_manifest_id: str = "val_manifest_v1"
     test_manifest_id: str = "test_manifest_v1"
+    tensorboard_log: str | None = None
     allow_unfrozen: bool = False
 
 
@@ -199,6 +206,8 @@ def train_ppo(
     cfg = ppo_cfg or PPOConfig(seed=train_cfg.training_run_seed)
     if cfg.seed is None:
         cfg.seed = train_cfg.training_run_seed
+    if train_cfg.tensorboard_log is not None and cfg.tensorboard_log is None:
+        cfg.tensorboard_log = train_cfg.tensorboard_log
 
     factory = resolve_env_factory(env_factory, reward_id=train_cfg.reward_id)
     seed_stream = EpisodeSeedStream(
@@ -295,6 +304,7 @@ def main() -> None:
     parser.add_argument("--log-dir", default="results/logs/ppo")
     parser.add_argument("--freeze-record", default="results/freeze_record.json")
     parser.add_argument("--val-manifest", default="data/scenario_manifests/validation_manifest.json")
+    parser.add_argument("--tb-log", default=None, help="Optional TensorBoard log directory.")
     parser.add_argument("--allow-unfrozen", action="store_true")
     args = parser.parse_args()
 
@@ -309,6 +319,7 @@ def main() -> None:
             log_dir=args.log_dir,
             freeze_record_path=args.freeze_record,
             validation_manifest_path=args.val_manifest,
+            tensorboard_log=args.tb_log,
             allow_unfrozen=args.allow_unfrozen,
         )
     )
