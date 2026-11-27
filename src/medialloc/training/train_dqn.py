@@ -15,6 +15,8 @@ from medialloc.agents.dqn import DQNAgent, DQNConfig
 from medialloc.training._common import (
     EpisodeSeedStream,
     append_csv_row,
+    call_env_factory,
+    collect_manifest_seeds,
     ensure_freeze_gate,
     evaluate_on_scenarios,
     load_scenario_manifest,
@@ -66,9 +68,11 @@ def train_dqn(
         cfg.seed = train_cfg.training_run_seed
 
     agent = DQNAgent(cfg)
+    excluded = collect_manifest_seeds(train_cfg.validation_manifest_path)
     seed_stream = EpisodeSeedStream(
         training_run_seed=train_cfg.training_run_seed,
         experiment=train_cfg.experiment,
+        excluded_seeds=excluded,
     )
     factory = resolve_env_factory(env_factory, reward_id=train_cfg.reward_id)
 
@@ -113,7 +117,12 @@ def train_dqn(
         for ep_idx in range(1, train_cfg.num_episodes + 1):
             spec = seed_stream.next_episode_spec()
             step_losses: list[float] = []
-            env = factory()
+            env = call_env_factory(
+                factory,
+                B=spec["bed_capacity"],
+                rho=spec["rho"],
+                reward_id=train_cfg.reward_id,
+            )
             try:
                 ep_summary = run_episode(
                     env,
