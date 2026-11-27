@@ -1,0 +1,368 @@
+"""Unit and integration tests for Member 4 RL agents, checkpointing, and runners."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import gymnasium as gym
+import numpy as np
+import pytest
+import torch
+
+from medialloc.agents import (
+    DQNAgent,
+    DQNConfig,
+    MaskablePPOAgent,
+    PPOConfig,
+    validate_action_mask,
+)
+from medialloc.evaluation import evaluate_dqn, evaluate_ppo
+from medialloc.training._common import EpisodeSeedStream, ensure_freeze_gate
+from medialloc.training.checkpoint import (
+    REQUIRED_METADATA_FIELDS,
+    build_checkpoint_metadata,
+    load_checkpoint,
+    save_checkpoint,
+    validate_metadata,
+)
+from medialloc.training.run_wave import run_wave
+
+
+class _BaseMockMediAllocEnv(gym.Env):
+    """Lightweight mock Gymnasium env honoring MediAlloc's (13,) + Discrete(4) contract."""
+
+    metadata = {"render_modes": []}
+
+    def __init__(self, episode_len: int = 8) -> None:
+        super().__init__()
+        self.observation_space = gym.spaces.Box(
+            low=0.0, high=3.0, shape=(13,), dtype=np.float32
+        )
+        self.action_space = gym.spaces.Discrete(4)
+        self._episode_len = episode_len
+        self._step_count = 0
+        self._rng = np.random.default_rng(0)
+        self._mask = np.array([True, False, True, True], dtype=bool)
+        self._obs = np.zeros(13, dtype=np.float32)
+
+    def _sample_state(self) -> tuple[np.ndarray, np.ndarray]:
+        obs = self._rng.uniform(0.0, 1.0, size=(13,)).astype(np.float32)
+        mask = np.array(
+            [
+                bool(self._rng.integers(0, 2)),
+                bool(self._rng.integers(0, 2)),
+                bool(self._rng.integers(0, 2)),
+                True,  # WAIT is always valid
+            ],
+            dtype=bool,
+        )
+        return obs, mask
+
+    def reset(
+        self,
+        *,
+        seed: int | None = None,
+        options: dict | None = None,
+    ) -> tuple[np.ndarray, dict]:
+        super().reset(seed=seed)
+        self._rng = np.random.default_rng(seed)
+        self._step_count = 0
+        self._obs, self._mask = self._sample_state()
+        return self._obs.copy(), {"action_mask": self._mask.copy()}
+
+    def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict]:
+        if not self._mask[action]:
+            raise ValueError(f"Invalid action {action} for mask {self._mask}")
+        self._step_count += 1
+        self._obs, self._mask = self._sample_state()
+        truncated = self._step_count >= self._episode_len
+        reward = -0.05 if action == 3 else 0.0
+        info = {"action_mask": self._mask.copy()}
+        if truncated:
+            info["war"] = 0.04
+        return self._obs.copy(), reward, False, truncated, info
+
+
+class MockMediAllocEnv(_BaseMockMediAllocEnv):
+    """Mock env exposing action_masks() as well as info['action_mask']."""
+
+    def action_masks(self) -> np.ndarray:
+        return self._mask.copy()
+
+
+def test_action_mask_validation() -> None:
+    with pytest.raises(ValueError):
+        validate_action_mask([False, False, False, False])
+    with pytest.raises(ValueError):
+        validate_action_mask([True, False, True])
+    arr = validate_action_mask([1, 0, 0, 1])
+    assert arr.dtype == bool
+    assert arr.tolist() == [True, False, False, True]
+
+
+def test_dqn_masked_selection_and_masked_bellman_targets() -> None:
+    agent = DQNAgent(DQNConfig(gamma=0.99, eps_start=1.0, eps_end=1.0, seed=11))
+    obs = np.ones(13, dtype=np.float32) * 0.5
+    mask = np.array([False, True, False, True], dtype=bool)
+
+    for _ in range(25):
+        action = agent.select_action(obs, mask, deterministic=False)
+        assert mask[action]
+
+    # Force target network output biases to [100.0, 2.0, 50.0, -4.0] so invalid actions
+    # have strictly larger Q-values than valid actions; masked Bellman must ignore them.
+    with torch.no_grad():
+        final_linear = agent.target_net.network[-1]
+        assert isinstance(final_linear, torch.nn.Linear)
+        final_linear.weight.zero_()
+        final_linear.bias.copy_(torch.tensor([100.0, 2.0, 50.0, -4.0]))
+
+    rewards = torch.tensor([-1.0, 0.5], dtype=torch.float32, device=agent.device)
+    next_obs = torch.zeros((2, 13), dtype=torch.float32, device=agent.device)
+    dones = torch.tensor([0.0, 1.0], dtype=torch.float32, device=agent.device)
+    next_masks = torch.tensor(
+        [
+            [False, True, False, True],  # max valid target Q = 2.0 (ignores 100.0, 50.0)
+            [False, False, False, True],  # done=1.0 -> target equals reward 0.5
+        ],
+        dtype=torch.bool,
+        device=agent.device,
+    )
+
+    targets = agent.compute_masked_td_targets(rewards, next_obs, dones, next_masks)
+    expected = torch.tensor([-1.0 + 0.99 * 2.0, 0.5], dtype=torch.float32, device=agent.device)
+    assert torch.allclose(targets, expected, atol=1e-6)
+
+
+def test_maskable_ppo_zero_invalid_action_probability() -> None:
+    agent = MaskablePPOAgent(
+        MockMediAllocEnv(),
+        PPOConfig(n_steps=16, batch_size=8, n_epochs=2, seed=21),
+    )
+    agent.learn(total_timesteps=16)
+
+    obs = np.full(13, 0.25, dtype=np.float32)
+    for mask in (
+        np.array([False, True, False, True], dtype=bool),
+        np.array([False, False, False, True], dtype=bool),
+        np.array([True, False, True, True], dtype=bool),
+    ):
+        probs = agent.action_probabilities(obs, mask)
+        assert np.all(probs[~mask] == 0.0)
+        assert pytest.approx(float(np.sum(probs)), abs=1e-5) == 1.0
+        selected = agent.select_action(obs, mask, deterministic=True)
+        assert mask[selected]
+
+
+def test_checkpoint_metadata_schema_and_round_trip(tmp_path: Path) -> None:
+    obs = np.full(13, 0.3, dtype=np.float32)
+    mask = np.array([False, True, True, True], dtype=bool)
+
+    dqn = DQNAgent(DQNConfig(seed=123))
+    dqn_path = tmp_path / "expA_R1_seed123.pt"
+    dqn_meta = build_checkpoint_metadata(
+        algorithm="dqn",
+        reward_id="R1",
+        experiment="A",
+        training_run_seed=123,
+        training_episodes_completed=50,
+        training_steps=400,
+        model_path=dqn_path,
+    )
+    _, dqn_meta_path = save_checkpoint(dqn, dqn_path, dqn_meta)
+
+    raw_meta = json.loads(dqn_meta_path.read_text(encoding="utf-8"))
+    for key in REQUIRED_METADATA_FIELDS:
+        assert key in raw_meta
+    assert raw_meta["trained_beds"] == [8, 10, 12]
+    assert raw_meta["validated_beds"] == [8, 9, 10, 11, 12]
+
+    loaded_dqn, _ = load_checkpoint(dqn_meta_path)
+    assert isinstance(loaded_dqn, DQNAgent)
+    assert np.allclose(loaded_dqn.q_values(obs, mask), dqn.q_values(obs, mask))
+
+    ppo = MaskablePPOAgent(
+        MockMediAllocEnv(),
+        PPOConfig(n_steps=8, batch_size=4, n_epochs=2, seed=123),
+    )
+    ppo_path = tmp_path / "expB_R1_seed123.zip"
+    ppo_meta = build_checkpoint_metadata(
+        algorithm="ppo",
+        reward_id="R1",
+        experiment="B",
+        training_run_seed=123,
+        training_episodes_completed=10,
+        training_steps=80,
+        model_path=ppo_path,
+    )
+    assert ppo_meta.rho_train_max == 1.0
+    _, ppo_meta_path = save_checkpoint(ppo, ppo_path, ppo_meta)
+    loaded_ppo, _ = load_checkpoint(ppo_meta_path, env=MockMediAllocEnv())
+    assert isinstance(loaded_ppo, MaskablePPOAgent)
+    assert loaded_ppo.select_action(obs, mask, deterministic=True) == ppo.select_action(
+        obs, mask, deterministic=True
+    )
+
+    bad = dict(raw_meta)
+    bad["environment_version"] = "3.0.0"
+    with pytest.raises(ValueError, match="Environment version mismatch"):
+        validate_metadata(bad)
+
+
+def test_episode_seed_stream_and_freeze_gate(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="Mandatory Freeze Gate"):
+        ensure_freeze_gate(tmp_path / "missing_freeze.json", allow_unfrozen=False)
+
+    stream_a = EpisodeSeedStream(training_run_seed=77, experiment="A")
+    specs = [stream_a.next_episode_spec() for _ in range(30)]
+    seeds = [s["seed"] for s in specs]
+    assert len(set(seeds)) == len(seeds)
+    assert all(s["bed_capacity"] in (8, 10, 12) for s in specs)
+    assert all(0.5 <= s["rho"] <= 1.3 for s in specs)
+
+    stream_b = EpisodeSeedStream(training_run_seed=77, experiment="B")
+    specs_b = [stream_b.next_episode_spec() for _ in range(30)]
+    assert all(0.5 <= s["rho"] <= 1.0 for s in specs_b)
+
+
+def test_wave_training_and_unseen_seed_inference_without_retraining(
+    tmp_path: Path,
+) -> None:
+    freeze_file = tmp_path / "freeze_record.json"
+    freeze_file.write_text(json.dumps({"status": "frozen"}), encoding="utf-8")
+
+    results = run_wave(
+        1,
+        config_path=None,
+        config_override={
+            "dqn": {
+                "num_episodes": 4,
+                "eval_freq_episodes": 2,
+                "min_buffer_size": 4,
+                "batch_size": 4,
+            },
+            "ppo": {
+                "total_timesteps": 16,
+                "eval_freq_steps": 8,
+                "n_steps": 8,
+                "batch_size": 4,
+                "n_epochs": 2,
+            },
+        },
+        algorithms=["dqn", "ppo"],
+        seeds=[321],
+        env_factory=MockMediAllocEnv,
+        validation_scenarios=[101, 102],
+        freeze_record_path=freeze_file,
+        output_root=tmp_path / "models",
+        log_root=tmp_path / "logs",
+        allow_unfrozen=False,
+    )
+    assert len(results) == 2
+    dqn_res, ppo_res = results
+
+    assert Path(dqn_res["log_csv"]).exists()
+    assert Path(ppo_res["log_csv"]).exists()
+    assert dqn_res["best_model_path"] is not None
+    assert ppo_res["best_model_path"] is not None
+
+    dqn_eval = evaluate_dqn(
+        dqn_res["best_model_path"],
+        env_factory=MockMediAllocEnv,
+        unseen_seeds=[9001, 9002, 9003],
+        require_training_complete=True,
+    )
+    assert dqn_eval["num_scenarios"] == 3
+
+    ppo_eval = evaluate_ppo(
+        ppo_res["best_model_path"],
+        env_factory=MockMediAllocEnv,
+        unseen_seeds=[9001, 9002, 9003],
+        require_training_complete=True,
+    )
+    assert ppo_eval["num_scenarios"] == 3
+    assert ppo_eval["max_invalid_action_prob"] == 0.0
+
+
+def test_truncation_bootstrap_info_mask_and_log_overwrite(tmp_path: Path) -> None:
+    from medialloc.training._common import run_episode
+    from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
+    from medialloc.training.train_ppo import PPOTrainConfig, RandomizedTrainingEnv, train_ppo
+
+    # 1. Truncated episodes (terminated=False, truncated=True) must NOT set done=True in on_step.
+    observed_terminated: list[bool] = []
+    env = MockMediAllocEnv(episode_len=4)
+    run_episode(
+        env,
+        policy_fn=lambda _o, m: int(np.flatnonzero(m)[0]),
+        seed=5,
+        on_step=lambda _o, _a, _r, _no, term, _nm, _info: observed_terminated.append(term),
+    )
+    assert observed_terminated == [False, False, False, False]
+
+    # 2. Info-only env (without action_masks() method) works inside RandomizedTrainingEnv.
+    class InfoOnlyEnv(_BaseMockMediAllocEnv):
+        pass
+
+    assert not hasattr(InfoOnlyEnv, "action_masks")
+    wrapped = RandomizedTrainingEnv(
+        InfoOnlyEnv(episode_len=4),
+        seed_stream=EpisodeSeedStream(training_run_seed=9, experiment="A"),
+        reward_id="R1",
+    )
+    wrapped.reset()
+    mask = wrapped.action_masks()
+    assert mask.shape == (4,) and mask.dtype == bool
+
+    # 3. Unknown YAML config keys are ignored cleanly; invalid gamma rejected.
+    cfg = DQNConfig.from_dict({"learning_rate": 1e-3, "extra_yaml_note": "ignored"})
+    assert cfg.learning_rate == 1e-3
+    ppo_cfg = PPOConfig.from_dict({"n_steps": 8, "extra_yaml_note": "ignored"})
+    assert ppo_cfg.n_steps == 8
+
+    bad_meta = build_checkpoint_metadata(
+        algorithm="dqn",
+        reward_id="R1",
+        experiment="A",
+        training_run_seed=1,
+        training_episodes_completed=1,
+        training_steps=1,
+        model_path=tmp_path / "m.pt",
+    ).to_dict()
+    bad_meta["gamma"] = 1.5
+    with pytest.raises(ValueError, match="gamma"):
+        validate_metadata(bad_meta)
+
+    # 4. Re-running train_dqn / train_ppo overwrites stale episode CSV logs instead of appending.
+    for _ in range(2):
+        dqn_out = train_dqn(
+            DQNTrainConfig(
+                training_run_seed=17,
+                num_episodes=2,
+                eval_freq_episodes=2,
+                output_dir=str(tmp_path / "dqn_m"),
+                log_dir=str(tmp_path / "dqn_l"),
+                allow_unfrozen=True,
+            ),
+            dqn_cfg=DQNConfig(min_buffer_size=4, batch_size=4),
+            env_factory=lambda: MockMediAllocEnv(episode_len=4),
+        )
+    dqn_lines = Path(dqn_out["log_csv"]).read_text(encoding="utf-8").strip().splitlines()
+    assert len(dqn_lines) == 3  # header + 2 episodes (not 4)
+
+    for _ in range(2):
+        ppo_out = train_ppo(
+            PPOTrainConfig(
+                training_run_seed=17,
+                total_timesteps=8,
+                eval_freq_steps=8,
+                output_dir=str(tmp_path / "ppo_m"),
+                log_dir=str(tmp_path / "ppo_l"),
+                allow_unfrozen=True,
+            ),
+            ppo_cfg=PPOConfig(n_steps=8, batch_size=4, n_epochs=2),
+            env_factory=lambda: InfoOnlyEnv(episode_len=4),
+        )
+    ppo_lines = Path(ppo_out["log_csv"]).read_text(encoding="utf-8").strip().splitlines()
+    assert len(ppo_lines) == 3  # header + 2 episodes (not 4)
