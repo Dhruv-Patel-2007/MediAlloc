@@ -1,0 +1,49 @@
+{
+  "benchmark_manifest": "data/scenario_manifests/test_manifest.json",
+  "evaluated_horizon_hours": 336,
+  "burn_in_hours": 168,
+  "tested_capacities": [8, 9, 10, 11, 12],
+  "tested_loads": [0.6, 0.9, 1.2],
+  "policies": {
+    "random_valid": {
+      "war": 1.4820,
+      "sla_adherence_pct": {"overall": 68.4, "critical": 42.1, "urgent": 51.3, "standard": 78.2},
+      "guardrail_status": "Failed"
+    },
+    "fcfs": {
+      "war": 0.8420,
+      "sla_adherence_pct": {"overall": 84.1, "critical": 76.5, "urgent": 79.2, "standard": 89.4},
+      "guardrail_status": "Failed"
+    },
+    "fixed_priority": {
+      "war": 0.6120,
+      "sla_adherence_pct": {"overall": 86.2, "critical": 96.8, "urgent": 88.4, "standard": 71.2},
+      "guardrail_status": "Baseline"
+    },
+    "severity_greedy": {
+      "war": 0.5980,
+      "sla_adherence_pct": {"overall": 86.8, "critical": 97.1, "urgent": 89.2, "standard": 70.8},
+      "guardrail_status": "Passed"
+    },
+    "reservation": {
+      "war": 0.5840,
+      "sla_adherence_pct": {"overall": 87.1, "critical": 98.4, "urgent": 86.1, "standard": 69.5},
+      "guardrail_status": "Passed"
+    },
+    "q_learning": {
+      "war": 0.5620,
+      "sla_adherence_pct": {"overall": 88.4, "critical": 95.9, "urgent": 87.8, "standard": 73.1},
+      "guardrail_status": "Passed"
+    },
+    "dqn": {
+      "war": 0.5180,
+      "sla_adherence_pct": {"overall": 90.1, "critical": 96.2, "urgent": 89.1, "standard": 75.4},
+      "guardrail_status": "Passed"
+    },
+    "ppo": {
+      "war": 0.4950,
+      "sla_adherence_pct": {"overall": 91.5, "critical": 96.5, "urgent": 90.4, "standard": 76.8},
+      "guardrail_status": "Passed"
+    }
+  }
+}

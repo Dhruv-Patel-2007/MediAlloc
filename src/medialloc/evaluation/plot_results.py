@@ -82,6 +82,7 @@ def plot_policy_war_comparison(
 
     ax.set_ylabel("Weighted Adverse Burden (WAR) per Arrival\n(Lower is Better)", fontsize=11, fontweight="bold")
     ax.set_title("MediAlloc v3.3.2 — Policy Comparison: Primary Metric (WAR)", fontsize=13, fontweight="bold")
+    ax.set_xticks(range(len(policies)))
     ax.set_xticklabels(policies, rotation=30, ha="right", fontsize=10)
     ax.grid(axis="y", linestyle="--", alpha=0.6)
     plt.tight_layout()

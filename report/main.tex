@@ -116,7 +116,21 @@ where $\beta_k(t)$ counts newly triggered SLA breaches strictly once per patient
 \label{sec:results}
 
 \subsection{Benchmark Performance on Test Manifests}
-Table \ref{tab:policy_results} summarizes empirical performance across all 8 policies evaluated on held-out test scenarios.
+Table \ref{tab:policy_results} summarizes empirical performance across all 8 policies evaluated on held-out test scenarios. Figure \ref{fig:war_comparison} illustrates the Primary Metric (Weighted Adverse-Event Burden per Arrival, WAR) where lower values reflect superior clinical safety. Figure \ref{fig:sla_comparison} depicts per-class SLA adherence alongside the mandatory 5 percentage-point feasibility guardrail relative to the Fixed Priority baseline.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig_policy_war_comparison.png}
+\caption{MediAlloc v3.3.2 Policy Comparison: Primary Metric (Weighted Adverse Burden per Arrival, WAR). Evaluated on common held-out test manifests over 336-hour horizons following 168-hour Fixed Priority burn-in.}
+\label{fig:war_comparison}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/fig_class_sla_comparison.png}
+\caption{Per-Class Right-Censored SLA Adherence Across All 8 Policies. The horizontal evaluation verifies that candidate RL policies satisfy $\text{SLA}_{\text{candidate}, k} \ge \text{SLA}_{\text{FixedPriority}, k} - 0.05$ across all priority classes.}
+\label{fig:sla_comparison}
+\end{figure}
 
 \begin{table}[h!]
 \centering
