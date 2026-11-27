@@ -117,6 +117,20 @@ def benchmark_throughput(
     }
 
 
+def _clean_yaml_algo_section(
+    raw: dict[str, Any],
+    aliases: dict[str, str],
+) -> dict[str, Any]:
+    """Normalize Member 1's YAML keys and drop `null` TODO stubs."""
+    cleaned: dict[str, Any] = {}
+    for key, value in raw.items():
+        if value is None:
+            continue
+        mapped_key = aliases.get(key, key)
+        cleaned[mapped_key] = value
+    return cleaned
+
+
 def _train_single_run(
     algorithm: Literal["dqn", "ppo"],
     experiment: Literal["A", "B"],
@@ -124,6 +138,7 @@ def _train_single_run(
     seed: int,
     config: dict[str, Any],
     *,
+    wave: int = 1,
     env_factory: Callable[..., gym.Env] | None = None,
     validation_scenarios: list[dict[str, Any] | int] | None = None,
     validation_manifest_path: str | Path = "data/scenario_manifests/validation_manifest.json",
@@ -133,9 +148,20 @@ def _train_single_run(
     tensorboard_log: str | None = None,
     allow_unfrozen: bool = False,
 ) -> dict[str, Any]:
+    wave_budget = config.get(f"episode_budget_wave{wave}")
     if algorithm == "dqn":
-        dqn_section = dict(config.get("dqn", {}))
-        num_episodes = int(dqn_section.pop("num_episodes", 1_500))
+        dqn_section = _clean_yaml_algo_section(
+            dict(config.get("dqn", {})),
+            {
+                "hidden_sizes": "hidden_dims",
+                "replay_buffer_size": "buffer_capacity",
+                "epsilon_start": "eps_start",
+                "epsilon_min": "eps_end",
+                "epsilon_decay_steps": "eps_decay_steps",
+            },
+        )
+        default_episodes = int(wave_budget) if wave_budget is not None else 1_500
+        num_episodes = int(dqn_section.pop("num_episodes", default_episodes))
         eval_freq_episodes = int(dqn_section.pop("eval_freq_episodes", 100))
         output_dir = str(dqn_section.pop("output_dir", Path(output_root) / "dqn"))
         log_dir = str(dqn_section.pop("log_dir", Path(log_root) / "dqn"))
@@ -161,7 +187,7 @@ def _train_single_run(
         )
 
     if algorithm == "ppo":
-        ppo_section = dict(config.get("ppo", {}))
+        ppo_section = _clean_yaml_algo_section(dict(config.get("ppo", {})), {})
         total_timesteps = int(ppo_section.pop("total_timesteps", 600_000))
         eval_freq_steps = int(ppo_section.pop("eval_freq_steps", 25_000))
         output_dir = str(ppo_section.pop("output_dir", Path(output_root) / "ppo"))
@@ -214,7 +240,8 @@ def run_wave(
     )
 
     cfg = {**load_experiments_config(config_path), **(config_override or {})}
-    run_seeds = [int(s) for s in (seeds or cfg.get("seeds", DEFAULT_SEEDS))]
+    yaml_seeds = cfg.get(f"wave{wave}_training_run_seeds") or cfg.get("seeds") or DEFAULT_SEEDS
+    run_seeds = [int(s) for s in (seeds or yaml_seeds)]
     results: list[dict[str, Any]] = []
 
     if wave == 1:
@@ -228,6 +255,7 @@ def run_wave(
                         "R1",
                         seed,
                         cfg,
+                        wave=wave,
                         env_factory=env_factory,
                         validation_scenarios=validation_scenarios,
                         validation_manifest_path=validation_manifest_path,
@@ -250,6 +278,7 @@ def run_wave(
                         reward_id,
                         seed,
                         cfg,
+                        wave=wave,
                         env_factory=env_factory,
                         validation_scenarios=validation_scenarios,
                         validation_manifest_path=validation_manifest_path,
@@ -271,6 +300,7 @@ def run_wave(
                     "R1",
                     seed,
                     cfg,
+                    wave=wave,
                     env_factory=env_factory,
                     validation_scenarios=validation_scenarios,
                     validation_manifest_path=validation_manifest_path,
