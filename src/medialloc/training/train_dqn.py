@@ -44,6 +44,7 @@ class DQNTrainConfig:
     validation_manifest_path: str = "data/scenario_manifests/validation_manifest.json"
     validation_manifest_id: str = "val_manifest_v1"
     test_manifest_id: str = "test_manifest_v1"
+    tensorboard_log: str | None = None
     allow_unfrozen: bool = False
 
 
@@ -86,6 +87,13 @@ def train_dqn(
 
     best_score: tuple[float, float] | None = None
     best_val_summary: dict[str, Any] | None = None
+    tb_writer: Any = None
+    if train_cfg.tensorboard_log:
+        from torch.utils.tensorboard import SummaryWriter
+
+        tb_dir = Path(train_cfg.tensorboard_log) / run_stem
+        tb_dir.mkdir(parents=True, exist_ok=True)
+        tb_writer = SummaryWriter(log_dir=str(tb_dir))
 
     def _on_step(
         obs: np.ndarray,
@@ -101,71 +109,86 @@ def train_dqn(
         if step_metrics is not None:
             step_losses.append(step_metrics["loss"])
 
-    for ep_idx in range(1, train_cfg.num_episodes + 1):
-        spec = seed_stream.next_episode_spec()
-        step_losses: list[float] = []
-        env = factory()
-        try:
-            ep_summary = run_episode(
-                env,
-                policy_fn=lambda o, m: agent.select_action(o, m, deterministic=False),
-                seed=spec["seed"],
-                options={
-                    "bed_capacity": spec["bed_capacity"],
-                    "rho": spec["rho"],
-                    "reward_id": train_cfg.reward_id,
-                },
-                on_step=_on_step,
-            )
-        finally:
-            env.close()
-
-        append_csv_row(
-            log_csv,
-            {
-                "episode": ep_idx,
-                "seed": spec["seed"],
-                "bed_capacity": spec["bed_capacity"],
-                "rho": round(spec["rho"], 6),
-                "episode_return": ep_summary["episode_return"],
-                "steps": ep_summary["steps"],
-                "wait_steps": ep_summary["wait_steps"],
-                "env_steps_total": agent.env_steps,
-                "train_steps_total": agent.train_steps,
-                "epsilon": round(agent.epsilon, 6),
-                "mean_loss": float(np.mean(step_losses)) if step_losses else "",
-                "wall_time_sec": round(ep_summary["wall_time_sec"], 6),
-            },
-        )
-
-        if val_scenarios and (
-            ep_idx % train_cfg.eval_freq_episodes == 0
-            or ep_idx == train_cfg.num_episodes
-        ):
-            val_summary = evaluate_on_scenarios(
-                policy_fn=lambda o, m: agent.select_action(o, m, deterministic=True),
-                env_factory=factory,
-                scenarios=val_scenarios,
-                reward_id=train_cfg.reward_id,
-            )
-            score = selection_score(val_summary)
-            if best_score is None or score > best_score:
-                best_score = score
-                best_val_summary = {k: v for k, v in val_summary.items() if k != "episodes"}
-                best_meta = build_checkpoint_metadata(
-                    algorithm="dqn",
-                    reward_id=train_cfg.reward_id,
-                    experiment=train_cfg.experiment,
-                    training_run_seed=train_cfg.training_run_seed,
-                    training_episodes_completed=ep_idx,
-                    training_steps=agent.env_steps,
-                    model_path=best_model_path,
-                    validation_manifest_id=train_cfg.validation_manifest_id,
-                    test_manifest_id=train_cfg.test_manifest_id,
-                    config_snapshot=train_cfg.freeze_record_path,
-                    training_complete=(ep_idx == train_cfg.num_episodes),
+    try:
+        for ep_idx in range(1, train_cfg.num_episodes + 1):
+            spec = seed_stream.next_episode_spec()
+            step_losses: list[float] = []
+            env = factory()
+            try:
+                ep_summary = run_episode(
+                    env,
+                    policy_fn=lambda o, m: agent.select_action(o, m, deterministic=False),
+                    seed=spec["seed"],
+                    options={
+                        "bed_capacity": spec["bed_capacity"],
+                        "rho": spec["rho"],
+                        "reward_id": train_cfg.reward_id,
+                    },
+                    on_step=_on_step,
                 )
-                save_checkpoint(agent, best_model_path, best_meta)
+            finally:
+                env.close()
+
+            mean_loss = float(np.mean(step_losses)) if step_losses else None
+            append_csv_row(
+                log_csv,
+                {
+                    "episode": ep_idx,
+                    "seed": spec["seed"],
+                    "bed_capacity": spec["bed_capacity"],
+                    "rho": round(spec["rho"], 6),
+                    "episode_return": ep_summary["episode_return"],
+                    "steps": ep_summary["steps"],
+                    "wait_steps": ep_summary["wait_steps"],
+                    "env_steps_total": agent.env_steps,
+                    "train_steps_total": agent.train_steps,
+                    "epsilon": round(agent.epsilon, 6),
+                    "mean_loss": mean_loss if mean_loss is not None else "",
+                    "wall_time_sec": round(ep_summary["wall_time_sec"], 6),
+                },
+            )
+            if tb_writer is not None:
+                tb_writer.add_scalar("rollout/episode_return", ep_summary["episode_return"], ep_idx)
+                tb_writer.add_scalar("rollout/episode_length", ep_summary["steps"], ep_idx)
+                tb_writer.add_scalar("train/epsilon", agent.epsilon, ep_idx)
+                if mean_loss is not None:
+                    tb_writer.add_scalar("train/mean_loss", mean_loss, ep_idx)
+
+            if val_scenarios and (
+                ep_idx % train_cfg.eval_freq_episodes == 0
+                or ep_idx == train_cfg.num_episodes
+            ):
+                val_summary = evaluate_on_scenarios(
+                    policy_fn=lambda o, m: agent.select_action(o, m, deterministic=True),
+                    env_factory=factory,
+                    scenarios=val_scenarios,
+                    reward_id=train_cfg.reward_id,
+                )
+                if tb_writer is not None:
+                    tb_writer.add_scalar("eval/val_mean_return", val_summary["mean_return"], ep_idx)
+                    if "mean_war" in val_summary:
+                        tb_writer.add_scalar("eval/val_mean_war", val_summary["mean_war"], ep_idx)
+                score = selection_score(val_summary)
+                if best_score is None or score > best_score:
+                    best_score = score
+                    best_val_summary = {k: v for k, v in val_summary.items() if k != "episodes"}
+                    best_meta = build_checkpoint_metadata(
+                        algorithm="dqn",
+                        reward_id=train_cfg.reward_id,
+                        experiment=train_cfg.experiment,
+                        training_run_seed=train_cfg.training_run_seed,
+                        training_episodes_completed=ep_idx,
+                        training_steps=agent.env_steps,
+                        model_path=best_model_path,
+                        validation_manifest_id=train_cfg.validation_manifest_id,
+                        test_manifest_id=train_cfg.test_manifest_id,
+                        config_snapshot=train_cfg.freeze_record_path,
+                        training_complete=(ep_idx == train_cfg.num_episodes),
+                    )
+                    save_checkpoint(agent, best_model_path, best_meta)
+    finally:
+        if tb_writer is not None:
+            tb_writer.close()
 
     if best_val_summary is not None and best_model_path.exists():
         mark_checkpoint_complete(best_model_path)
@@ -209,6 +232,7 @@ def main() -> None:
     parser.add_argument("--log-dir", default="results/logs/dqn")
     parser.add_argument("--freeze-record", default="results/freeze_record.json")
     parser.add_argument("--val-manifest", default="data/scenario_manifests/validation_manifest.json")
+    parser.add_argument("--tb-log", default=None, help="Optional TensorBoard log directory.")
     parser.add_argument("--allow-unfrozen", action="store_true")
     args = parser.parse_args()
 
@@ -223,6 +247,7 @@ def main() -> None:
             log_dir=args.log_dir,
             freeze_record_path=args.freeze_record,
             validation_manifest_path=args.val_manifest,
+            tensorboard_log=args.tb_log,
             allow_unfrozen=args.allow_unfrozen,
         )
     )
