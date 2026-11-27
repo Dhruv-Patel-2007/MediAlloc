@@ -616,16 +616,28 @@ class ICUEnvironment(gym.Env):
           0, 1, 2: Zero-time admission substeps
           3: WAIT (advances simulated hour through 6-step event sequence)
         """
-        mask = self.action_masks()
-        if not mask[action]:
+        if isinstance(action, (bool, np.bool_)) or not isinstance(action, (int, np.integer)):
             raise ValueError(
-                f"Action {action} is invalid in current state. Mask: {mask.tolist()}"
+                f"Action must be an integer in {{0, 1, 2, 3}}; got {action!r} ({type(action).__name__})."
+            )
+
+        action_int = int(action)
+        n_actions = int(self.action_space.n)
+        if action_int < 0 or action_int >= n_actions:
+            raise ValueError(
+                f"Action {action_int} is out of bounds for Discrete({n_actions}); must be in {{0, 1, 2, 3}}."
+            )
+
+        mask = self.action_masks()
+        if not mask[action_int]:
+            raise ValueError(
+                f"Action {action_int} is invalid in current state. Mask: {mask.tolist()}"
             )
 
         # Zero-time admission substep (action in {0, 1, 2})
-        if action in (0, 1, 2):
+        if action_int in (0, 1, 2):
             class_keys = ["critical", "urgent", "standard"]
-            class_key = class_keys[action]
+            class_key = class_keys[action_int]
             patient = self.queues[class_key].pop(0)  # Oldest first
             admit_patient(patient)
             self.admitted_patients.append(patient)
