@@ -1,0 +1,238 @@
+# MediAlloc — Member 2 Interface Requests & Cross-Member Coordination
+**Role:** Member 2 — Testing, Baselines & Calibration Lead  
+**Specification:** Master Blueprint v3.3.2 & Mutual Contract  
+**Branch:** `feat/tests-baselines`  
+**Date:** 2026-11-27  
+**Status:** Open Requests — Awaiting Confirmation from Members 1, 3, 4, 5
+
+---
+
+## 1. Overview and Purpose
+
+This document formally records all cross-member interface requirements, schema agreements, and coordination proposals owned or requested by Member 2.
+
+In accordance with Section A1 of the MediAlloc Mutual Contract and Master README v3.3.2:
+- No member may silently invent missing interfaces or assume cross-member adoption without written confirmation.
+- Files owned by other members must never be modified directly.
+- Shared interfaces must be documented, agreed upon, and verified against tests.
+
+---
+
+## 2. Interface Requests to Member 1 (Environment & Integration Lead)
+
+### Request 1.1: `Patient` Data Structure & Tracking Attributes
+**Target File:** `src/medialloc/patients.py`  
+**Purpose:** Enable exact cohort membership filtering, SLA breach evaluation, wait-time computation, and adverse-exit tracking across baselines and metrics.
+
+**Requested Class Attributes:**
+```python
+class Patient:
+    id: int                         # Unique patient identifier within the scenario/episode
+    patient_class: int              # Priority class: 0 (Critical), 1 (Urgent), 2 (Standard)
+    arrival_hour: int               # Simulated hour of arrival (-168..335)
+    waiting_age: int                # Accumulated hours in queue (w)
+    sampled_stay: int               # Sampled treatment duration in bed hours: max(1, ceil(S))
+    elapsed_treatment: int          # Accumulated hours in ICU bed (e)
+    
+    # State tracking attributes (Required):
+    admission_hour: int | None      # Simulated hour admitted to bed, or None if not admitted
+    adverse_exit: bool              # True if patient experienced adverse deterioration exit
+    adverse_exit_hour: int | None   # Simulated hour of adverse exit, or None if did not deteriorate
+    sla_breached: bool              # True if waiting_age > T_SLA,k at any point
+```
+
+**Justification:**
+- `arrival_hour` is strictly required to determine measured cohort membership ($0 \le \text{arrival\_hour} < 336$) vs. burn-in carryover ($\text{arrival\_hour} < 0$).
+- `admission_hour` and `adverse_exit_hour` are required to compute true wait times without guessing.
+- `adverse_exit` is required to compute class-specific adverse counts for WAR without conflating with discharges.
+
+---
+
+### Request 1.2: Environment `info` Dictionary Contract & Queue-Head Inspection
+**Target File:** `src/medialloc/environment.py`  
+**Purpose:** Enable First-Come, First-Served (FCFS) tie-breaking and exact Severity-Weighted Greedy evaluation.
+
+**Required `info` Keys:**
+```python
+info = {
+    "hour": int,                    # Current measured hour (0..336)
+    "action_mask": np.ndarray,      # bool array of shape (4,)
+    "free_beds": int,               # Current unoccupied bed count
+    "occupied_beds": int,           # Current occupied bed count
+    "bed_capacity": int,            # B in {8, 9, 10, 11, 12}
+    "workload_rho": float,          # Offered load rho
+    "queue_counts": dict[int, int], # {0: n_crit, 1: n_urg, 2: n_std}
+    "scenario_seed": int | None,
+    "episode_complete": bool,
+    
+    # Critical additions requested by Member 2:
+    "queue_heads": dict[int, dict[str, Any] | None],
+    "raw_max_wait_hours": dict[int, float],
+}
+```
+
+**Detail on `queue_heads`:**
+Each class queue is managed in FIFO order (oldest arrival first). Therefore, the globally oldest waiting patient across the entire ICU is guaranteed to be among the heads of the non-empty queues.
+```python
+info["queue_heads"] = {
+    0: {"patient_id": int, "waiting_age": int, "arrival_hour": int, "patient_class": int} | None,
+    1: {"patient_id": int, "waiting_age": int, "arrival_hour": int, "patient_class": int} | None,
+    2: {"patient_id": int, "waiting_age": int, "arrival_hour": int, "patient_class": int} | None,
+}
+```
+*Rationale:* README Section 8.1.2 mandates that FCFS selects the globally oldest waiting patient, breaking ties using the **lowest patient ID**. Without `patient_id` and exact `waiting_age` / `arrival_hour` at the queue heads, deterministic tie-breaking cannot be implemented.
+
+**Detail on `raw_max_wait_hours`:**
+```python
+info["raw_max_wait_hours"] = {
+    0: float,  # Unclipped max waiting age in hours for Critical (0.0 if empty)
+    1: float,  # Unclipped max waiting age in hours for Urgent (0.0 if empty)
+    2: float,  # Unclipped max waiting age in hours for Standard (0.0 if empty)
+}
+```
+*Rationale:* Observation features `obs[5], obs[6], obs[7]` are normalized and capped: $f = \min(3, w_{\max, k} / T_{\text{SLA}, k})$. In congested conditions where $w_{\max} \ge 3 \cdot T_{\text{SLA}}$, the observation is saturated at $3.0$ and cannot be inverted to recover the true waiting age. README Section 8.1.4 requires Severity-Weighted Greedy to use $p_k(w_{\max, k})$. Supplying `raw_max_wait_hours` prevents approximation error.
+
+---
+
+### Request 1.3: Production Gamma Stay Sampler Function Export
+**Target File:** `src/medialloc/patients.py` or `src/medialloc/arrivals.py`  
+**Purpose:** Accurate measurement of empirical rounded stay $E[S_{\text{rounded}}]$.
+
+**Requested Function Signature:**
+```python
+def sample_treatment_duration(
+    patient_class: int,
+    rng: np.random.Generator
+) -> int:
+    """
+    Samples continuous stay S ~ Gamma(alpha, theta_k) with CV=0.6,
+    alpha = 1 / CV^2 = 2.77778, theta_k = nominal_mean[k] / alpha.
+    Applies ceiling rounding: max(1, ceil(S)).
+    Returns ceiled integer hours.
+    """
+```
+*Rationale:* README Section 4.3 mandates: *"Member 2 must empirically measure $E[S_{\text{rounded}}]$ from the exact sampler during calibration... and use that empirical mean for all arrival rate calculations."* To prevent discrepancies between simulation and calibration, Member 2 will not implement a parallel production sampler and requests this exact function from Member 1.
+
+---
+
+### Request 1.4: Proposal for Shared Fixed Priority Action Selector
+**Target File:** `src/medialloc/baselines/fixed_priority.py`  
+**Proposed Interface:**
+```python
+def fixed_priority_select_action(action_mask: np.ndarray) -> int:
+    """
+    Evaluates action_mask in strict priority order:
+    Critical (0) -> Urgent (1) -> Standard (2) -> WAIT (3).
+    Returns chosen action index (0, 1, 2, or 3).
+    """
+```
+**Status:** **PROPOSED — Awaiting Confirmation from Member 1 and Member 3**  
+- Member 2 provides this function within `src/medialloc/baselines/fixed_priority.py`.
+- **Request to Member 1:** Confirm if Member 1 will import this function for the 168-hour burn-in phase.
+- **Request to Member 3:** Confirm if Member 3 will import this function for the Q-Learning fallback when state visit count $< 5$.
+- *Note:* Adoption is optional. If Member 1 or Member 3 prefer an internal implementation, Member 2 will maintain this strictly within `FixedPriorityPolicy`.
+
+---
+
+## 3. Interface Requests to Member 5 (Evaluation, Dashboard & Report Lead)
+
+### Request 2.1: `src/medialloc/metrics.py` Public Interface
+**Target File:** `src/medialloc/metrics.py`  
+**Purpose:** Contract verification for `tests/test_metrics.py`.
+
+**Requested Public Functions:**
+```python
+def calculate_war(
+    measured_arrivals: list[Any],
+    adverse_exits: list[Any]
+) -> float:
+    """
+    WAR = sum_k (omega_k * N_adverse,k) / N_measured_arrivals
+    omega = {0: 3, 1: 2, 2: 1}
+    Excludes burn-in carryover patients (arrival_hour < 0).
+    """
+
+def calculate_sla_adherence(
+    measured_arrivals: list[Any],
+    current_hour: int = 336
+) -> dict[str, float]:
+    """
+    Returns {'critical': float, 'urgent': float, 'standard': float, 'overall': float}
+    Adherent: admitted <= T_SLA,k
+    Breached: adverse exit or waiting > T_SLA,k
+    Right-censored: waiting at hour 336 with w <= T_SLA,k (excluded from denominator).
+    """
+
+def calculate_wait_times(
+    measured_arrivals: list[Any],
+    current_hour: int = 336
+) -> dict[str, Any]:
+    """
+    Returns wait time summary and right-censored counts based on agreed estimator.
+    """
+
+def check_sla_feasibility(
+    candidate_sla: dict[str, float],
+    fixed_priority_sla: dict[str, float],
+    margin: float = 0.05
+) -> tuple[bool, dict[str, bool]]:
+    """
+    Verifies SLA_candidate,k >= SLA_FixedPriority,k - 0.05 for all k in {0, 1, 2}.
+    """
+```
+
+---
+
+### Request 2.2: Right-Censored Wait-Time Estimator Methodology Alignment
+**Context:** README v3.3.2 Section 10.3 mandates reporting mean and p95 wait times along with the count of right-censored patients, but does not prescribe the exact estimator.
+
+**Proposed Methodologies for Member 5 Review:**
+- **Proposal A (Recommended — Completed Waits Only + Censored Count):**  
+  Compute mean and 95th percentile wait times over all patients in the measured cohort who completed their queue wait (admitted or adverse exit) during the 336h window. Explicitly report the count of right-censored patients ($N_{\text{censored}}$) in all tables.
+  $$\text{MeanWait} = \frac{1}{|C_{\text{completed}}|} \sum_{i \in C_{\text{completed}}} w_i, \qquad N_{\text{censored}} = |C_{\text{unresolved}}|$$
+- **Proposal B (Kaplan-Meier Survival Estimator):**  
+  Fit a Kaplan-Meier time-to-event curve treating hour-336 unresolved waits as censored observations, estimating median and 95th percentile wait times.
+- **Proposal C (Truncated Elapsed Wait at Hour 336):**  
+  Include unresolved patients evaluated at their elapsed wait time at hour 336 ($w_{336}$).
+
+**Action Requested from Member 5:** Confirm which proposal `metrics.py` will implement. Member 2 will implement `tests/test_metrics.py` to match the agreed selection.
+
+---
+
+## 4. Coordination with Members 3 & 4 (RL Leads)
+
+### Request 3.1: Policy Action-Selection Contract
+**Target Files:** `src/medialloc/agents/{q_learning.py, dqn.py, ppo.py}`  
+**Requested Standard Signature:**
+```python
+def select_action(
+    self,
+    obs: np.ndarray,
+    action_mask: np.ndarray,
+    deterministic: bool = False
+) -> int:
+    """
+    Selects valid action in {0, 1, 2, 3}.
+    Must never select an action where action_mask[action] == False.
+    """
+```
+
+### Request 3.2: RL Test Hooks for `tests/test_gymnasium.py`
+To avoid premature freeze claims, Member 2 will coordinate integration tests for:
+- Q-Learning & DQN: Masked Bellman target function excluding invalid next actions.
+- MaskablePPO: Zero probability on masked actions during rollout and inference.
+- Checkpoint round-trip utility (`save_checkpoint`, `load_checkpoint`).
+
+---
+
+## 5. Summary of Sign-Off Requirements
+
+| Request ID | Target Member | Topic | Required Action | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **REQ-1.1** | Member 1 | `Patient` attributes | Confirm attribute names and types | Pending |
+| **REQ-1.2** | Member 1 | `info` queue-heads & raw wait | Confirm presence of `queue_heads` and `raw_max_wait_hours` | Pending |
+| **REQ-1.3** | Member 1 | Duration sampler | Confirm public export of duration sampler | Pending |
+| **REQ-1.4** | Member 1 & 3 | Fixed Priority helper | Confirm adoption or separate internal implementations | Proposed |
+| **REQ-2.1** | Member 5 | Metrics signatures | Confirm function names and return dictionaries | Pending |
+| **REQ-2.2** | Member 5 | Wait-time estimator | Agree on Proposal A, B, or C | Pending |
+| **REQ-3.1** | Members 3 & 4 | Agent inference API | Confirm `select_action(obs, action_mask, deterministic)` | Pending |
