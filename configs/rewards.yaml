@@ -1,0 +1,43 @@
+# MediAlloc v3.3.2 — Reward Configuration
+# Owner: Member 1 (Environment & Integration Lead)
+# README reference: §7 (Reward Functions)
+#
+# Three reward variants:
+#   R1 — Reference Reward     (Queue=1.0, Adverse=250, SLA=0)
+#   R2 — Reduced Queue Cost   (Queue=0.1, Adverse=250, SLA=0)
+#   R3 — SLA-Aware Reward     (Queue=1.0, Adverse=250, SLA=1.0 once-per-breach)
+#
+# Formulas (README §7.1):
+#   R1(t) = -(1/Z) * [ sum_k omega_k*q_k(t) + adverse_penalty * sum_k omega_k*A_k(t) ]
+#   R2(t) = -(1/Z) * [ queue_cost_R2 * sum_k omega_k*q_k(t) + adverse_penalty * ... ]
+#   R3(t) = -(1/Z) * [ sum_k omega_k*q_k(t) + adverse_penalty * ... + sum_k beta_k(t) ]
+#
+# beta_k(t): newly triggered SLA breaches, counted ONCE per patient.
+# README: "This prevents unbounded scale distortion during sustained congestion."
+
+# ---------------------------------------------------------------------------
+# Common constants
+# ---------------------------------------------------------------------------
+
+Z: 100.0           # Normalisation scale; README: "normalization scale Z = 100"
+gamma: 0.99        # Discount factor; README: "discount factor gamma = 0.99"
+
+# ---------------------------------------------------------------------------
+# Queue holding cost coefficients
+# ---------------------------------------------------------------------------
+
+queue_cost_R1: 1.0   # R1 and R3 use this coefficient
+queue_cost_R2: 0.1   # R2 uses this coefficient (reduced queue penalty)
+
+# ---------------------------------------------------------------------------
+# Adverse event penalty
+# ---------------------------------------------------------------------------
+
+adverse_penalty: 250.0   # README §7: "Adverse = 250" for all three variants
+
+# ---------------------------------------------------------------------------
+# SLA breach penalty (R3 only)
+# ---------------------------------------------------------------------------
+
+sla_penalty_R3: 1.0      # README §7: "SLA = 1.0 unweighted once-per-breach"
+                          # Applied ONLY in R3; zero in R1 and R2.

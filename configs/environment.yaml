@@ -1,0 +1,94 @@
+# MediAlloc v3.3.2 — Environment Configuration
+# Owner: Member 1 (Environment & Integration Lead)
+# README references: §4, §5, §6.1
+# All values exactly as specified in README v3.3.2 unless marked null/pending.
+#
+# IMPORTANT: E_S_rounded must remain null until Member 2 runs calibrate.py
+# and records the empirical value in results/freeze_record.json.
+# Do NOT replace null with a guessed value.
+
+# ---------------------------------------------------------------------------
+# ICU Bed Capacity (§4.1)
+# ---------------------------------------------------------------------------
+
+bed_capacities: [8, 9, 10, 11, 12]       # Full set for evaluation
+train_capacities: [8, 10, 12]             # Training beds (9,11 strictly held out)
+heldout_capacities: [9, 11]              # Held-out for interpolation generalisation
+
+# ---------------------------------------------------------------------------
+# Episode Duration (§4.1)
+# ---------------------------------------------------------------------------
+
+burn_in_hours: 168       # 7 days of Fixed Priority burn-in before measurement
+measured_hours: 336      # 14 days of measured episode (336 WAIT transitions)
+
+# ---------------------------------------------------------------------------
+# Gamma Treatment Duration (§4.3)
+# CV = 0.6; alpha = 1/CV^2 = 2.7778; theta_k = mu_k / alpha
+# S_hours = max(1, ceil(S_sampled))
+# ---------------------------------------------------------------------------
+
+gamma_cv: 0.6            # Coefficient of variation — do NOT change without team agreement
+
+mu_k:                    # Nominal mean stays (hours); used for feature f_11 (obs[11])
+  critical: 72.0         # README §4.3: 72 h
+  urgent:   48.0         # README §4.3: 48 h
+  standard: 24.0         # README §4.3: 24 h
+
+# Empirical class-mixed mean stay AFTER ceiling rounding.
+# NULL until Member 2 measures it in calibrate.py and records it in freeze_record.json.
+# Used ONLY for arrival rate: lambda = rho * B / E_S_rounded (§4.4).
+# README: "Member 2 must empirically measure E[S_rounded] from the exact sampler."
+E_S_rounded: null        # ← DO NOT GUESS; leave null until Member 2 provides value
+
+# ---------------------------------------------------------------------------
+# Observation Space (§6.1)
+# ---------------------------------------------------------------------------
+
+queue_norm_const: 10.0   # q_norm used to normalise queue features f2, f3, f4
+                         # Locked in freeze_record.json at freeze time.
+
+# ---------------------------------------------------------------------------
+# Patient Class Mix and Priority Weights (§4.2)
+# ---------------------------------------------------------------------------
+
+class_mix:
+  critical: 0.20         # Arrival probability of Critical patients
+  urgent:   0.30         # Arrival probability of Urgent patients
+  standard: 0.50         # Arrival probability of Standard patients
+
+class_weights:
+  critical: 3            # omega_C
+  urgent:   2            # omega_U
+  standard: 1            # omega_S
+
+# ---------------------------------------------------------------------------
+# Patient Deterioration Hazard (§5.1)
+# p_k(w) = min(1, p0_k * (1 + w / T_haz_k))
+# where w = waiting age BEFORE the current hourly increment
+#
+# CALIBRATION NOTE: These are the starting values from the README table.
+# Member 2 may tune p0_k and T_haz_k during calibration (calibrate.py) to
+# achieve 5-15% unweighted overall adverse-event rate at rho >= 1.0.
+# If calibrated values differ, Member 2 updates this file and freeze_record.json.
+# ---------------------------------------------------------------------------
+
+p0_k:                    # Baseline hourly hazard at w=0
+  critical: 0.020        # README §5.1 table
+  urgent:   0.010        # README §5.1 table
+  standard: 0.005        # README §5.1 table
+
+T_haz_k:                 # Hazard escalation scale (hours)
+  critical: 12.0         # README §5.1 table
+  urgent:   24.0         # README §5.1 table
+  standard: 48.0         # README §5.1 table
+
+# ---------------------------------------------------------------------------
+# SLA Waiting Thresholds (§5.2)
+# breach_i = I[w_i > T_SLA_k]  (strict greater-than)
+# ---------------------------------------------------------------------------
+
+T_SLA_k:                 # Maximum acceptable waiting time (hours)
+  critical: 2.0          # README §5.2 table
+  urgent:   6.0          # README §5.2 table
+  standard: 12.0         # README §5.2 table

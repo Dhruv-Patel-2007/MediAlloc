@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "medialloc"
+version = "3.3.2"
+description = "Reinforcement Learning–Based ICU Bed Allocation Simulation (MediAlloc v3.3.2)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+dependencies = [
+    "gymnasium>=0.29,<2.0",
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "pyyaml>=6.0",
+    "torch>=2.0",
+    "stable-baselines3>=2.3",
+    "sb3-contrib>=2.3",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+    "pytest-cov>=4.0",
+]
+dashboard = [
+    "streamlit>=1.28",
+    "plotly>=5.0",
+    "matplotlib>=3.7",
+    "pandas>=2.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-dir]
+"" = "src"
+
+[tool.pytest.ini_options]
+# Member 2 owns tests/; we do not alter test discovery or collection behaviour.
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+# Do not add any markers or fixtures here without Member 2's approval.
