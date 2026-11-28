@@ -78,3 +78,19 @@ All 8 independent unit tests in `tests/test_metrics.py` have passed with hand-ch
    - Missing environment or baseline dependencies raise an explicit `ImportError`.
 4. **Report Caption Corrections:**
    - Updated Table 1, Figure 1, and Figure 2 captions in `report/main.tex` to explicitly state that they represent illustrative target baseline profiles and protocol specifications during the pre-freeze phase, not completed held-out empirical evaluations.
+
+---
+
+## 6. Response to Member 2 Severity-Weighted Greedy Integration (2026-11-29)
+
+### Confirmed & Integrated:
+- **Invocation Interface Updated:** `src/medialloc/evaluation/evaluate_all.py` has been updated so that policy action selection explicitly passes `info=info, env=env` at every simulation hour:
+  ```python
+  act = action_fn(obs, mask, b_cap, info=info, env=env)
+  ```
+- **Severity-Weighted Greedy Execution:** In `resolve_policy_action_fn()`, the wrapper invokes:
+  ```python
+  severity_greedy_select_action(obs, mask, info=info, env=env)
+  ```
+  allowing direct access to `info['raw_max_wait_hours']`, `info['queue_heads']`, and `env` for calibrated hazard parameters $p_k(w_{\max, k})$ and expected stays $E[S_k]$.
+- **Graceful Fallback:** Supports both keyword argument invocation and fallback to legacy `greedy_select_action(action_mask, raw_max_wait_hours, queue_heads, env)` for backwards compatibility across branch merges.

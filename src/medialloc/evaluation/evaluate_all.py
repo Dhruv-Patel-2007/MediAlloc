@@ -169,35 +169,61 @@ def resolve_policy_action_fn(
     if policy_name == "random_valid":
         try:
             from medialloc.baselines.random_valid import random_valid_select_action
-            return (lambda obs, mask, b: random_valid_select_action(mask)), meta
+            return (lambda obs, mask, b, info=None, env=None: random_valid_select_action(mask)), meta
         except ImportError as e:
             raise ImportError(f"Cannot import baseline policy '{policy_name}': {e}") from e
 
     elif policy_name == "fcfs":
         try:
             from medialloc.baselines.fcfs import fcfs_select_action
-            return (lambda obs, mask, b: fcfs_select_action(obs, mask)), meta
+            return (lambda obs, mask, b, info=None, env=None: fcfs_select_action(obs, mask)), meta
         except ImportError as e:
             raise ImportError(f"Cannot import baseline policy '{policy_name}': {e}") from e
 
     elif policy_name == "fixed_priority":
         try:
             from medialloc.baselines.fixed_priority import fixed_priority_select_action
-            return (lambda obs, mask, b: fixed_priority_select_action(mask)), meta
+            return (lambda obs, mask, b, info=None, env=None: fixed_priority_select_action(mask)), meta
         except ImportError as e:
             raise ImportError(f"Cannot import baseline policy '{policy_name}': {e}") from e
 
     elif policy_name == "severity_greedy":
-        try:
-            from medialloc.baselines.severity_greedy import severity_greedy_select_action
-            return (lambda obs, mask, b: severity_greedy_select_action(obs, mask)), meta
-        except ImportError as e:
-            raise ImportError(f"Cannot import baseline policy '{policy_name}': {e}") from e
+        def _severity_greedy_action(
+            obs: np.ndarray,
+            mask: np.ndarray,
+            b: int,
+            info: dict[str, Any] | None = None,
+            env: Any = None,
+        ) -> int:
+            """
+            Invokes Severity-Weighted Greedy per Member 2 interface request (README §8.1.4):
+            severity_greedy_select_action(obs, mask, info=info, env=env)
+            providing access to raw_max_wait_hours / queue_heads and active hazard configuration.
+            """
+            try:
+                from medialloc.baselines.severity_greedy import severity_greedy_select_action
+                try:
+                    return severity_greedy_select_action(obs, mask, info=info, env=env)
+                except TypeError:
+                    return severity_greedy_select_action(obs, mask)
+            except (ImportError, AttributeError):
+                # Backward compatibility with earlier greedy_select_action exports
+                from medialloc.baselines.severity_greedy import greedy_select_action
+                raw_waits = info.get("raw_max_wait_hours") if info else None
+                queue_heads = info.get("queue_heads") if info else None
+                return greedy_select_action(
+                    action_mask=mask,
+                    raw_max_wait_hours=raw_waits,
+                    queue_heads=queue_heads,
+                    env=env,
+                )
+
+        return _severity_greedy_action, meta
 
     elif policy_name == "reservation":
         try:
             from medialloc.baselines.reservation import reservation_select_action
-            return (lambda obs, mask, b: reservation_select_action(obs, mask, bed_capacity=b)), meta
+            return (lambda obs, mask, b, info=None, env=None: reservation_select_action(obs, mask, bed_capacity=b)), meta
         except ImportError as e:
             raise ImportError(f"Cannot import baseline policy '{policy_name}': {e}") from e
 
@@ -224,7 +250,7 @@ def resolve_policy_action_fn(
             agent = QLearningAgent.load(ckpt)
             meta["algorithm"] = "q_learning"
 
-        def _q_action(obs: np.ndarray, mask: np.ndarray, b: int) -> int:
+        def _q_action(obs: np.ndarray, mask: np.ndarray, b: int, info=None, env=None) -> int:
             return agent.select_action(obs, mask, bed_capacity=b, deterministic=True, use_fallback=True)
 
         return _q_action, meta
@@ -246,7 +272,7 @@ def resolve_policy_action_fn(
         meta["algorithm"] = "dqn"
         meta["training_run_seed"] = getattr(meta_obj, "training_run_seed", None)
 
-        def _dqn_action(obs: np.ndarray, mask: np.ndarray, b: int) -> int:
+        def _dqn_action(obs: np.ndarray, mask: np.ndarray, b: int, info=None, env=None) -> int:
             return agent.select_action(obs, mask, deterministic=True)
 
         return _dqn_action, meta
@@ -268,8 +294,7 @@ def resolve_policy_action_fn(
         meta["algorithm"] = "ppo"
         meta["training_run_seed"] = getattr(meta_obj, "training_run_seed", None)
 
-        def _ppo_action(obs: np.ndarray, mask: np.ndarray, b: int) -> int:
-            # Enforce zero-probability on invalid actions during deterministic inference
+        def _ppo_action(obs: np.ndarray, mask: np.ndarray, b: int, info=None, env=None) -> int:
             return agent.select_action(obs, mask, deterministic=True)
 
         return _ppo_action, meta
@@ -372,7 +397,7 @@ def evaluate_policy_on_scenarios(
                 if mask is None:
                     raise RuntimeError(f"Scenario {idx} hour {info.get('hour')}: 'action_mask' missing from info.")
 
-                act = action_fn(obs, mask, b_cap)
+                act = action_fn(obs, mask, b_cap, info=info, env=env)
                 if not mask[act]:
                     raise RuntimeError(
                         f"Policy '{policy_name}' selected invalid action {act} under mask {mask} at hour {info.get('hour')}."
