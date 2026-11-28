@@ -16,11 +16,12 @@ from stable_baselines3.common.callbacks import BaseCallback
 from medialloc.agents._mask_utils import resolve_action_mask
 from medialloc.agents.ppo import MaskablePPOAgent, PPOConfig
 from medialloc.training._common import (
+    CALIBRATION_ESTIMATOR_SEED,
     EpisodeSeedStream,
     annotate_validation_selection,
     append_csv_row,
-    collect_calibration_seeds,
-    collect_manifest_seeds,
+    build_training_seed_stream,
+    call_env_factory,
     ensure_freeze_gate,
     evaluate_fixed_priority_on_scenarios,
     evaluate_on_scenarios,
@@ -28,7 +29,6 @@ from medialloc.training._common import (
     extract_sla_fractions,
     load_manifest_id,
     load_scenario_manifest,
-    load_training_seed_bounds,
     reset_with_optional_options,
     resolve_env_factory,
     resolve_validation_manifest_for_scenarios,
@@ -139,6 +139,7 @@ class _ValidationCheckpointCallback(BaseCallback):
         val_manifest_id: str,
         test_manifest_id: str,
         val_eval_manifest_path: Path | None = None,
+        val_seed_role: str | None = None,
         baseline_sla: dict[str, float] | None = None,
     ) -> None:
         super().__init__(verbose=0)
@@ -151,6 +152,7 @@ class _ValidationCheckpointCallback(BaseCallback):
         self.val_manifest_id = val_manifest_id
         self.test_manifest_id = test_manifest_id
         self.val_eval_manifest_path = val_eval_manifest_path
+        self.val_seed_role = val_seed_role
         self.baseline_sla = baseline_sla
         self.best_score: tuple[int, float, float] | None = None
         self.best_val_summary: dict[str, Any] | None = None
@@ -164,6 +166,7 @@ class _ValidationCheckpointCallback(BaseCallback):
             scenarios=self.validation_scenarios,
             reward_id=self.train_cfg.reward_id,
             manifest_path=self.val_eval_manifest_path,
+            seed_role=self.val_seed_role,
         )
         score = selection_score(val_summary, baseline_sla=self.baseline_sla)
         if self.best_score is None or score > self.best_score:
@@ -244,17 +247,14 @@ def train_ppo(
         reward_id=train_cfg.reward_id,
         E_S_rounded_override=train_cfg.E_S_rounded_override,
     )
-    seed_min, seed_max = load_training_seed_bounds(train_cfg.scenarios_config_path)
-    excluded = (
-        collect_manifest_seeds(train_cfg.validation_manifest_path, train_cfg.test_manifest_path)
-        | collect_calibration_seeds(train_cfg.freeze_record_path, train_cfg.calibration_report_path)
-    )
-    seed_stream = EpisodeSeedStream(
+    seed_stream, seed_min, seed_max = build_training_seed_stream(
         training_run_seed=train_cfg.training_run_seed,
         experiment=train_cfg.experiment,
-        seed_min=seed_min,
-        seed_max=seed_max,
-        excluded_seeds=excluded,
+        scenarios_config_path=train_cfg.scenarios_config_path,
+        validation_manifest_path=train_cfg.validation_manifest_path,
+        test_manifest_path=train_cfg.test_manifest_path,
+        freeze_record_path=train_cfg.freeze_record_path,
+        calibration_report_path=train_cfg.calibration_report_path,
     )
     run_stem = f"exp{train_cfg.experiment}_{train_cfg.reward_id}_seed{train_cfg.training_run_seed}"
     log_csv = Path(train_cfg.log_dir) / f"{run_stem}_episodes.csv"
@@ -270,6 +270,7 @@ def train_ppo(
     if val_scenarios is None and val_path.exists():
         val_scenarios = load_scenario_manifest(val_path)
     val_eval_manifest_path = resolve_validation_manifest_for_scenarios(val_scenarios, val_path)
+    val_seed_role = "validation" if val_eval_manifest_path is not None else None
 
     val_manifest_id = load_manifest_id(val_path, train_cfg.validation_manifest_id)
     test_manifest_id = load_manifest_id(train_cfg.test_manifest_path, train_cfg.test_manifest_id)
@@ -282,11 +283,12 @@ def train_ppo(
             scenarios=val_scenarios,
             reward_id=train_cfg.reward_id,
             manifest_path=val_eval_manifest_path,
+            seed_role=val_seed_role,
         )
         baseline_sla = extract_sla_fractions(fp_val_summary)
 
     wrapped_env = RandomizedTrainingEnv(
-        factory(),
+        call_env_factory(factory, seed_role="training"),
         seed_stream=seed_stream,
         reward_id=train_cfg.reward_id,
         log_csv=log_csv,
@@ -303,6 +305,7 @@ def train_ppo(
             val_manifest_id=val_manifest_id,
             test_manifest_id=test_manifest_id,
             val_eval_manifest_path=val_eval_manifest_path,
+            val_seed_role=val_seed_role,
             baseline_sla=baseline_sla,
         )
         if val_scenarios
@@ -331,6 +334,7 @@ def train_ppo(
             "training_run_seed": train_cfg.training_run_seed,
             "seed_min": seed_min,
             "seed_max": seed_max,
+            "calibration_estimator_seed_excluded": CALIBRATION_ESTIMATOR_SEED,
         },
     )
 

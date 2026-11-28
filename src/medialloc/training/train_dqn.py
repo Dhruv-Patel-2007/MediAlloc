@@ -13,11 +13,11 @@ import numpy as np
 
 from medialloc.agents.dqn import DQNAgent, DQNConfig
 from medialloc.training._common import (
-    EpisodeSeedStream,
+    CALIBRATION_ESTIMATOR_SEED,
     annotate_validation_selection,
     append_csv_row,
-    collect_calibration_seeds,
-    collect_manifest_seeds,
+    build_training_seed_stream,
+    call_env_factory,
     ensure_freeze_gate,
     evaluate_fixed_priority_on_scenarios,
     evaluate_on_scenarios,
@@ -25,7 +25,6 @@ from medialloc.training._common import (
     extract_sla_fractions,
     load_manifest_id,
     load_scenario_manifest,
-    load_training_seed_bounds,
     resolve_env_factory,
     resolve_validation_manifest_for_scenarios,
     run_episode,
@@ -79,17 +78,14 @@ def train_dqn(
         cfg.seed = train_cfg.training_run_seed
 
     agent = DQNAgent(cfg)
-    seed_min, seed_max = load_training_seed_bounds(train_cfg.scenarios_config_path)
-    excluded = (
-        collect_manifest_seeds(train_cfg.validation_manifest_path, train_cfg.test_manifest_path)
-        | collect_calibration_seeds(train_cfg.freeze_record_path, train_cfg.calibration_report_path)
-    )
-    seed_stream = EpisodeSeedStream(
+    seed_stream, seed_min, seed_max = build_training_seed_stream(
         training_run_seed=train_cfg.training_run_seed,
         experiment=train_cfg.experiment,
-        seed_min=seed_min,
-        seed_max=seed_max,
-        excluded_seeds=excluded,
+        scenarios_config_path=train_cfg.scenarios_config_path,
+        validation_manifest_path=train_cfg.validation_manifest_path,
+        test_manifest_path=train_cfg.test_manifest_path,
+        freeze_record_path=train_cfg.freeze_record_path,
+        calibration_report_path=train_cfg.calibration_report_path,
     )
     factory = resolve_env_factory(
         env_factory,
@@ -102,6 +98,7 @@ def train_dqn(
     if val_scenarios is None and val_path.exists():
         val_scenarios = load_scenario_manifest(val_path)
     val_eval_manifest_path = resolve_validation_manifest_for_scenarios(val_scenarios, val_path)
+    val_seed_role = "validation" if val_eval_manifest_path is not None else None
 
     val_manifest_id = load_manifest_id(val_path, train_cfg.validation_manifest_id)
     test_manifest_id = load_manifest_id(train_cfg.test_manifest_path, train_cfg.test_manifest_id)
@@ -125,6 +122,7 @@ def train_dqn(
             scenarios=val_scenarios,
             reward_id=train_cfg.reward_id,
             manifest_path=val_eval_manifest_path,
+            seed_role=val_seed_role,
         )
         baseline_sla = extract_sla_fractions(fp_val_summary)
     tb_writer: Any = None
@@ -149,7 +147,7 @@ def train_dqn(
         if step_metrics is not None:
             step_losses.append(step_metrics["loss"])
 
-    train_env = factory()
+    train_env = call_env_factory(factory, seed_role="training")
     try:
         for ep_idx in range(1, train_cfg.num_episodes + 1):
             spec = seed_stream.next_episode_spec()
@@ -201,6 +199,7 @@ def train_dqn(
                     scenarios=val_scenarios,
                     reward_id=train_cfg.reward_id,
                     manifest_path=val_eval_manifest_path,
+                    seed_role=val_seed_role,
                 )
                 if tb_writer is not None:
                     tb_writer.add_scalar("eval/val_mean_return", val_summary["mean_return"], ep_idx)
@@ -244,6 +243,7 @@ def train_dqn(
             "training_run_seed": train_cfg.training_run_seed,
             "seed_min": seed_min,
             "seed_max": seed_max,
+            "calibration_estimator_seed_excluded": CALIBRATION_ESTIMATOR_SEED,
         },
     )
 

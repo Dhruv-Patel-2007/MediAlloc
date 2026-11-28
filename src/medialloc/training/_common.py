@@ -22,6 +22,9 @@ DEFAULT_RHO_BOUNDS: dict[str, tuple[float, float]] = {
 }
 DEFAULT_TRAINING_SEED_MIN = 0
 DEFAULT_TRAINING_SEED_MAX = 99_999
+DEFAULT_CALIBRATION_SEED_MIN = 300_000
+DEFAULT_CALIBRATION_SEED_MAX = 399_999
+CALIBRATION_ESTIMATOR_SEED = 340_001
 
 
 def load_training_seed_bounds(
@@ -36,6 +39,53 @@ def load_training_seed_bounds(
     s_min = data.get("training_seed_min", DEFAULT_TRAINING_SEED_MIN)
     s_max = data.get("training_seed_max", DEFAULT_TRAINING_SEED_MAX)
     return int(s_min), int(s_max)
+
+
+def load_calibration_seed_bounds(
+    scenarios_config_path: str | Path = "configs/scenarios.yaml",
+) -> tuple[int, int]:
+    """Read `(calibration_seed_min, calibration_seed_max)` from `configs/scenarios.yaml` if present."""
+    path = Path(scenarios_config_path)
+    if not path.exists():
+        return DEFAULT_CALIBRATION_SEED_MIN, DEFAULT_CALIBRATION_SEED_MAX
+    with path.open("r", encoding="utf-8") as handle:
+        data = yaml.safe_load(handle) or {}
+    c_min = data.get("calibration_seed_min", DEFAULT_CALIBRATION_SEED_MIN)
+    c_max = data.get("calibration_seed_max", DEFAULT_CALIBRATION_SEED_MAX)
+    return int(c_min), int(c_max)
+
+
+def build_training_seed_stream(
+    *,
+    training_run_seed: int,
+    experiment: str,
+    scenarios_config_path: str | Path = "configs/scenarios.yaml",
+    validation_manifest_path: str | Path | None = None,
+    test_manifest_path: str | Path | None = None,
+    freeze_record_path: str | Path | None = None,
+    calibration_report_path: str | Path | None = None,
+) -> tuple[EpisodeSeedStream, int, int]:
+    """Construct a tier-isolated training `EpisodeSeedStream` excluding manifest and calibration seeds."""
+    seed_min, seed_max = load_training_seed_bounds(scenarios_config_path)
+    cal_min, cal_max = load_calibration_seed_bounds(scenarios_config_path)
+    if seed_min <= cal_max and cal_min <= seed_max:
+        raise ValueError(
+            f"Training seed range [{seed_min}, {seed_max}] overlaps "
+            f"calibration seed range [{cal_min}, {cal_max}]."
+        )
+    excluded = (
+        collect_manifest_seeds(validation_manifest_path, test_manifest_path)
+        | collect_calibration_seeds(freeze_record_path, calibration_report_path)
+        | {CALIBRATION_ESTIMATOR_SEED}
+    )
+    stream = EpisodeSeedStream(
+        training_run_seed=training_run_seed,
+        experiment=experiment,
+        seed_min=seed_min,
+        seed_max=seed_max,
+        excluded_seeds=excluded,
+    )
+    return stream, seed_min, seed_max
 
 
 def load_manifest_id(manifest_path: str | Path | None, default: str) -> str:
@@ -280,6 +330,7 @@ def resolve_env_factory(
     E_S_rounded_override: float | None = None,
     manifest_path: str | Path | None = None,
     config_dir: str | Path | None = None,
+    seed_role: str | None = None,
 ) -> Callable[..., gym.Env]:
     """Return `env_factory` or lazily resolve Member 1's environment factory."""
     if env_factory is not None:
@@ -302,6 +353,7 @@ def resolve_env_factory(
                     "E_S_rounded_override": E_S_rounded_override,
                     "manifest_path": manifest_path,
                     "config_dir": str(config_dir) if config_dir is not None else None,
+                    "seed_role": seed_role,
                 }
                 return call_env_factory(candidate, **{**defaults, **kwargs})
 
@@ -594,6 +646,7 @@ def evaluate_on_scenarios(
     *,
     reward_id: str = "R1",
     manifest_path: str | Path | None = None,
+    seed_role: str | None = None,
 ) -> dict[str, Any]:
     """Run deterministic evaluation across scenario dicts or integer seeds."""
     records: list[dict[str, Any]] = []
@@ -626,6 +679,7 @@ def evaluate_on_scenarios(
                 env_factory,
                 reward_id=ep_reward_id,
                 manifest_path=manifest_path,
+                seed_role=seed_role,
             )
         else:
             env = call_env_factory(
@@ -633,6 +687,7 @@ def evaluate_on_scenarios(
                 B=bed_capacity,
                 rho=rho,
                 reward_id=ep_reward_id,
+                seed_role=seed_role,
             )
 
         try:
@@ -681,6 +736,7 @@ def evaluate_fixed_priority_on_scenarios(
     *,
     reward_id: str = "R1",
     manifest_path: str | Path | None = None,
+    seed_role: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate Fixed Priority on validation scenarios for the README §10.2 SLA guardrail."""
     return evaluate_on_scenarios(
@@ -689,6 +745,7 @@ def evaluate_fixed_priority_on_scenarios(
         scenarios=scenarios,
         reward_id=reward_id,
         manifest_path=manifest_path,
+        seed_role=seed_role,
     )
 
 

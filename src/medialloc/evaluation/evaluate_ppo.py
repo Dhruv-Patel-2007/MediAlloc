@@ -31,6 +31,7 @@ def evaluate_ppo(
     require_training_complete: bool = False,
     verify_zero_invalid_prob: bool = True,
     E_S_rounded_override: float | None = None,
+    seed_role: str | None = None,
     output_json: str | Path | None = None,
 ) -> dict[str, Any]:
     """Load a MaskablePPO checkpoint and evaluate deterministically without retraining."""
@@ -69,6 +70,7 @@ def evaluate_ppo(
         scenarios=scenario_list,
         reward_id=metadata.reward_id,
         manifest_path=manifest_path,
+        seed_role=seed_role,
     )
     summary["algorithm"] = "ppo"
     summary["reward_id"] = metadata.reward_id
@@ -91,6 +93,12 @@ def main() -> None:
     parser.add_argument("--device", default="auto", help="Torch device (auto, cpu, cuda).")
     parser.add_argument("--require-complete", action="store_true")
     parser.add_argument("--e-s-rounded-override", type=float, default=None, help="Smoke-test only E[S_rounded] override.")
+    parser.add_argument(
+        "--seed-role",
+        choices=["training", "evaluation", "validation", "test", "calibration"],
+        default=None,
+        help="Optional explicit ICUEnvironment seed_role.",
+    )
     parser.add_argument("--out", help="Optional output JSON path.")
     args = parser.parse_args()
 
@@ -101,6 +109,7 @@ def main() -> None:
         device=args.device,
         require_training_complete=args.require_complete,
         E_S_rounded_override=args.e_s_rounded_override,
+        seed_role=args.seed_role,
         output_json=args.out,
     )
     print(

@@ -439,10 +439,13 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     import sys
     import types
     from medialloc.training._common import (
+        CALIBRATION_ESTIMATOR_SEED,
+        build_training_seed_stream,
         collect_calibration_seeds,
         collect_training_seeds_from_logs,
         evaluate_on_scenarios,
         export_training_seed_inventory,
+        load_calibration_seed_bounds,
         load_manifest_id,
         load_training_seed_bounds,
         resolve_env_factory,
@@ -452,7 +455,7 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
     from medialloc.training.train_ppo import PPOTrainConfig, RandomizedTrainingEnv, train_ppo
 
-    # 1. resolve_env_factory recognizes `make_env`/`ICUEnvironment` and forwards kwargs cleanly.
+    # 1. resolve_env_factory recognizes `make_env`/`ICUEnvironment` and forwards kwargs + seed_role cleanly.
     class FakeICUEnvironment(MockMediAllocEnv):
         def __init__(
             self,
@@ -461,6 +464,7 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
             rho: float | None = None,
             E_S_rounded_override: float | None = None,
             manifest_path: str | Path | None = None,
+            seed_role: str | None = None,
         ):
             super().__init__(episode_len=4)
             self.reward_id = reward_id
@@ -468,33 +472,36 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
             self.rho = rho
             self.E_S_rounded_override = E_S_rounded_override
             self.manifest_path = manifest_path
+            self.seed_role = seed_role
 
     fake_mod = types.ModuleType("medialloc.environment")
     fake_mod.ICUEnvironment = FakeICUEnvironment  # type: ignore[attr-defined]
     prev = sys.modules.get("medialloc.environment")
     sys.modules["medialloc.environment"] = fake_mod
     try:
-        factory = resolve_env_factory(reward_id="R2", E_S_rounded_override=41.3)
+        factory = resolve_env_factory(reward_id="R2", E_S_rounded_override=41.3, seed_role="calibration")
         inst = factory(B=10, rho=0.9)
         assert isinstance(inst, FakeICUEnvironment)
         assert inst.reward_id == "R2"
         assert inst.B == 10 and inst.rho == 0.9
         assert inst.E_S_rounded_override == 41.3
+        assert inst.seed_role == "calibration"
     finally:
         if prev is None:
             sys.modules.pop("medialloc.environment", None)
         else:
             sys.modules["medialloc.environment"] = prev
 
-    # 2. evaluate_on_scenarios supports M2 keys without manifest, and forwards manifest_path directly when given.
-    seen_calls: list[tuple[int | None, float | None, str | Path | None]] = []
+    # 2. evaluate_on_scenarios supports M2 keys without manifest, and forwards manifest_path + seed_role when given.
+    seen_calls: list[tuple[int | None, float | None, str | Path | None, str | None]] = []
 
     def _m2_factory(
         B: int | None = None,
         rho: float | None = None,
         manifest_path: str | Path | None = None,
+        seed_role: str | None = None,
     ) -> MockMediAllocEnv:
-        seen_calls.append((B, rho, manifest_path))
+        seen_calls.append((B, rho, manifest_path, seed_role))
         return MockMediAllocEnv(episode_len=4)
 
     summary = evaluate_on_scenarios(
@@ -503,7 +510,7 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
         scenarios=[{"scenario_seed": 100001, "bed_capacity": 8, "workload_rho": 0.6}],
     )
     assert summary["num_scenarios"] == 1
-    assert seen_calls[-1] == (8, 0.6, None)
+    assert seen_calls[-1] == (8, 0.6, None, None)
     assert summary["episodes"][0]["seed"] == 100001
 
     manifest_file = tmp_path / "val.json"
@@ -521,9 +528,10 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
         env_factory=_m2_factory,
         scenarios=[{"scenario_seed": 100001, "bed_capacity": 8, "workload_rho": 0.6}],
         manifest_path=manifest_file,
+        seed_role="validation",
     )
     assert summary_manifest["num_scenarios"] == 1
-    assert seen_calls[-1] == (None, None, manifest_file)
+    assert seen_calls[-1] == (None, None, manifest_file, "validation")
     assert load_manifest_id(manifest_file, "fallback") == "validation_manifest_v1"
 
     # 3. _clean_yaml_algo_section drops Member 1's `null` stubs and maps key aliases.
@@ -535,11 +543,31 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
 
     # 4. Bounded EpisodeSeedStream guarantees within-run uniqueness + calibration exclusion + YAML bounds.
     sc_cfg = tmp_path / "scenarios.yaml"
-    sc_cfg.write_text("training_seed_min: 10\ntraining_seed_max: 25\n", encoding="utf-8")
+    sc_cfg.write_text(
+        "training_seed_min: 10\ntraining_seed_max: 25\ncalibration_seed_min: 300\ncalibration_seed_max: 399\n",
+        encoding="utf-8",
+    )
     assert load_training_seed_bounds(sc_cfg) == (10, 25)
+    assert load_calibration_seed_bounds(sc_cfg) == (300, 399)
+    overlap_cfg = tmp_path / "overlap_scenarios.yaml"
+    overlap_cfg.write_text(
+        "training_seed_min: 0\ntraining_seed_max: 350000\ncalibration_seed_min: 300000\ncalibration_seed_max: 399999\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="overlaps"):
+        build_training_seed_stream(training_run_seed=5, experiment="A", scenarios_config_path=overlap_cfg)
+
     cal_file = tmp_path / "cal.json"
     cal_file.write_text(json.dumps({"calibration_seeds": [12, 13, 14]}), encoding="utf-8")
     assert collect_calibration_seeds(cal_file) == {12, 13, 14}
+    built_stream, b_min, b_max = build_training_seed_stream(
+        training_run_seed=5,
+        experiment="A",
+        scenarios_config_path=sc_cfg,
+        calibration_report_path=cal_file,
+    )
+    assert (b_min, b_max) == (10, 25)
+    assert CALIBRATION_ESTIMATOR_SEED in built_stream.excluded_seeds
 
     small_stream = EpisodeSeedStream(
         training_run_seed=5,
@@ -656,10 +684,12 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
     from gymnasium.utils import env_checker
 
     factory = resolve_env_factory(reward_id="R1", E_S_rounded_override=e_s_override)
-    env = factory()
+    env = factory(seed_role="training")
     assert isinstance(env, env_mod.ICUEnvironment)
 
     try:
+        if e_s_override is None:
+            assert float(env.env_config.E_S_rounded) == pytest.approx(float(env_cfg["E_S_rounded"]))
         env_checker.check_action_space(env.action_space)
         env_checker.check_observation_space(env.observation_space)
         env_checker.check_reset_return_type(env)
@@ -691,6 +721,25 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
         assert isinstance(reward, float)
         assert isinstance(terminated, bool) and isinstance(truncated, bool)
         assert "action_mask" in step_info
+
+        # Training role must reject calibration seeds and the reserved estimator seed (340001).
+        import inspect
+
+        if "seed_role" in inspect.signature(env_mod.ICUEnvironment.__init__).parameters:
+            with pytest.raises(ValueError):
+                env.reset(seed=300001)
+            with pytest.raises(ValueError):
+                env.reset(seed=340001)
+            cal_env = factory(seed_role="calibration")
+            try:
+                cal_obs, _ = cal_env.reset(seed=300001)
+                assert cal_obs.shape == (13,) and cal_obs.dtype == np.float32
+                with pytest.raises(ValueError):
+                    cal_env.reset(seed=340001)
+                with pytest.raises(ValueError):
+                    cal_env.reset(seed=42)
+            finally:
+                cal_env.close()
     finally:
         env.close()
 
@@ -777,6 +826,7 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
             scenarios=load_scenario_manifest(val_manifest)[:2],
             manifest_path=val_manifest,
             E_S_rounded_override=e_s_override,
+            seed_role="validation",
             require_training_complete=True,
         )
         ppo_eval = evaluate_ppo(
@@ -784,6 +834,7 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
             scenarios=load_scenario_manifest(test_manifest)[:2],
             manifest_path=test_manifest,
             E_S_rounded_override=e_s_override,
+            seed_role="test",
             require_training_complete=True,
         )
         assert dqn_eval["num_scenarios"] == 2
