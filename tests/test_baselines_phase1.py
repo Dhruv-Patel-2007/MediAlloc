@@ -709,3 +709,207 @@ class TestManifestUtilities:
         assert bool(full_report) is True
         assert full_report == True  # noqa: E712
         assert full_report.fully_isolated is True
+
+
+class TestStrictSeedInventoryValidation:
+    """Regression tests for strict and empty seed inventory handling in validate_manifest_disjointness."""
+
+    @staticmethod
+    def _sample_manifests() -> tuple[dict, dict]:
+        val_manifest = {
+            "manifest_id": "val_strict_test",
+            "scenarios": [
+                {
+                    "scenario_id": "val_1",
+                    "bed_capacity": 10,
+                    "workload_rho": 0.9,
+                    "scenario_seed": 100001,
+                    "burn_in_hours": 168,
+                    "measured_hours": 336,
+                }
+            ],
+        }
+        test_manifest = {
+            "manifest_id": "test_strict_test",
+            "scenarios": [
+                {
+                    "scenario_id": "test_1",
+                    "bed_capacity": 10,
+                    "workload_rho": 0.9,
+                    "scenario_seed": 200001,
+                    "burn_in_hours": 168,
+                    "measured_hours": 336,
+                }
+            ],
+        }
+        return val_manifest, test_manifest
+
+    @pytest.mark.parametrize(
+        "training_seeds,calibration_seeds,match_pattern",
+        [
+            (None, [300001], "training_seeds"),
+            ([1, 2], None, "calibration_seeds"),
+            (None, None, "training_seeds, calibration_seeds"),
+        ],
+    )
+    def test_strict_mode_rejects_missing_inventories(
+        self, training_seeds, calibration_seeds, match_pattern: str
+    ) -> None:
+        val_m, test_m = self._sample_manifests()
+        with pytest.raises(ValueError, match=match_pattern):
+            validate_manifest_disjointness(
+                val_m,
+                test_m,
+                training_seeds=training_seeds,
+                calibration_seeds=calibration_seeds,
+                require_full_isolation=True,
+            )
+
+    @pytest.mark.parametrize(
+        "training_seeds,calibration_seeds,match_pattern",
+        [
+            ([], [300001], "non-empty training_seeds"),
+            ([1, 2], [], "non-empty calibration_seeds"),
+            ([], [], "non-empty training_seeds, calibration_seeds"),
+        ],
+    )
+    def test_strict_mode_rejects_empty_inventories(
+        self, training_seeds, calibration_seeds, match_pattern: str
+    ) -> None:
+        val_m, test_m = self._sample_manifests()
+        with pytest.raises(ValueError, match=match_pattern):
+            validate_manifest_disjointness(
+                val_m,
+                test_m,
+                training_seeds=training_seeds,
+                calibration_seeds=calibration_seeds,
+                require_full_isolation=True,
+            )
+
+    def test_strict_mode_rejects_empty_generators(self) -> None:
+        val_m, test_m = self._sample_manifests()
+
+        with pytest.raises(ValueError, match="non-empty training_seeds"):
+            validate_manifest_disjointness(
+                val_m,
+                test_m,
+                training_seeds=(s for s in ()),
+                calibration_seeds=[300001],
+                require_full_isolation=True,
+            )
+
+        with pytest.raises(ValueError, match="non-empty calibration_seeds"):
+            validate_manifest_disjointness(
+                val_m,
+                test_m,
+                training_seeds=[1, 2],
+                calibration_seeds=(s for s in []),
+                require_full_isolation=True,
+            )
+
+        with pytest.raises(ValueError, match="non-empty training_seeds, calibration_seeds"):
+            validate_manifest_disjointness(
+                val_m,
+                test_m,
+                training_seeds=(s for s in []),
+                calibration_seeds=(s for s in ()),
+                require_full_isolation=True,
+            )
+
+    def test_strict_mode_accepts_non_empty_disjoint_lists_and_generators(self) -> None:
+        val_m, test_m = self._sample_manifests()
+
+        list_report = validate_manifest_disjointness(
+            val_m,
+            test_m,
+            training_seeds=[1, 2, 3],
+            calibration_seeds=[300001, 300002],
+            require_full_isolation=True,
+        )
+        assert list_report.val_vs_test_disjoint is True
+        assert list_report.training_inventory_supplied is True
+        assert list_report.training_disjoint is True
+        assert list_report.calibration_inventory_supplied is True
+        assert list_report.calibration_disjoint is True
+        assert list_report.fully_isolated is True
+
+        gen_report = validate_manifest_disjointness(
+            val_m,
+            test_m,
+            training_seeds=(s for s in [10, 20, 30]),
+            calibration_seeds=(s for s in [300010, 300020]),
+            require_full_isolation=True,
+        )
+        assert gen_report.training_inventory_supplied is True
+        assert gen_report.training_disjoint is True
+        assert gen_report.calibration_inventory_supplied is True
+        assert gen_report.calibration_disjoint is True
+        assert gen_report.fully_isolated is True
+        assert "FULLY ISOLATED" in gen_report.summary
+
+    def test_strict_mode_one_pass_generator_overlap_and_invalid_type_checks(self) -> None:
+        val_m, test_m = self._sample_manifests()
+
+        # Generator overlaps with validation manifest
+        with pytest.raises(ValueError, match="Validation manifest overlaps with training seeds"):
+            validate_manifest_disjointness(
+                val_m,
+                test_m,
+                training_seeds=(s for s in [1, 100001]),
+                calibration_seeds=[300001],
+                require_full_isolation=True,
+            )
+
+        # Generator calibration overlaps with training generator
+        with pytest.raises(ValueError, match="Training seeds overlap with calibration seeds"):
+            validate_manifest_disjointness(
+                val_m,
+                test_m,
+                training_seeds=(s for s in [42, 43]),
+                calibration_seeds=(s for s in [300001, 43]),
+                require_full_isolation=True,
+            )
+
+        # Boolean seed in strict mode is rejected
+        with pytest.raises(ValueError, match="Must be strict int"):
+            validate_manifest_disjointness(
+                val_m,
+                test_m,
+                training_seeds=(s for s in [1, True]),
+                calibration_seeds=[300001],
+                require_full_isolation=True,
+            )
+
+    def test_non_strict_mode_empty_inventories_never_certify_full_isolation(self) -> None:
+        val_m, test_m = self._sample_manifests()
+
+        both_empty = validate_manifest_disjointness(
+            val_m,
+            test_m,
+            training_seeds=[],
+            calibration_seeds=(s for s in ()),
+            require_full_isolation=False,
+        )
+        assert bool(both_empty) is True
+        assert both_empty.val_vs_test_disjoint is True
+        assert both_empty.training_inventory_supplied is False
+        assert both_empty.training_disjoint is None
+        assert both_empty.calibration_inventory_supplied is False
+        assert both_empty.calibration_disjoint is None
+        assert both_empty.fully_isolated is False
+        assert "Training: NOT VERIFIED (empty inventory supplied)" in both_empty.summary
+        assert "Calibration: NOT VERIFIED (empty inventory supplied)" in both_empty.summary
+        assert "PARTIAL" in both_empty.summary
+
+        partial_empty = validate_manifest_disjointness(
+            val_m,
+            test_m,
+            training_seeds=[1, 2],
+            calibration_seeds=[],
+            require_full_isolation=False,
+        )
+        assert partial_empty.training_inventory_supplied is True
+        assert partial_empty.training_disjoint is True
+        assert partial_empty.calibration_inventory_supplied is False
+        assert partial_empty.calibration_disjoint is None
+        assert partial_empty.fully_isolated is False
