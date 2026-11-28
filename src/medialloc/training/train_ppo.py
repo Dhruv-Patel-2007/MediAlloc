@@ -361,6 +361,7 @@ def main() -> None:
     parser.add_argument("--output-dir", default="models/ppo")
     parser.add_argument("--log-dir", default="results/logs/ppo")
     parser.add_argument("--freeze-record", default="results/freeze_record.json")
+    parser.add_argument("--calibration-report", default="results/calibration_report.json")
     parser.add_argument("--val-manifest", default="data/scenario_manifests/validation_manifest.json")
     parser.add_argument("--test-manifest", default="data/scenario_manifests/test_manifest.json")
     parser.add_argument("--scenarios-config", default="configs/scenarios.yaml")
@@ -379,6 +380,7 @@ def main() -> None:
             output_dir=args.output_dir,
             log_dir=args.log_dir,
             freeze_record_path=args.freeze_record,
+            calibration_report_path=args.calibration_report,
             scenarios_config_path=args.scenarios_config,
             validation_manifest_path=args.val_manifest,
             test_manifest_path=args.test_manifest,

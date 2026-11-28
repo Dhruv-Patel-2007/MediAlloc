@@ -17,7 +17,8 @@ from medialloc.agents import (
     PPOConfig,
     validate_action_mask,
 )
-from medialloc.evaluation import evaluate_dqn, evaluate_ppo
+from medialloc.evaluation.evaluate_dqn import evaluate_dqn
+from medialloc.evaluation.evaluate_ppo import evaluate_ppo
 from medialloc.training._common import EpisodeSeedStream, ensure_freeze_gate
 from medialloc.training.checkpoint import (
     REQUIRED_METADATA_FIELDS,
@@ -601,6 +602,30 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     assert Path(ppo_res["seed_inventory_path"]).exists()
     assert load_metadata(ppo_res["final_metadata_path"]).validation_manifest_id == "validation_manifest_v1"
 
+    # 6. run_wave forwards custom calibration_report_path so excluded seeds stay disjoint.
+    wave_res = run_wave(
+        1,
+        config_path=None,
+        config_override={
+            "episode_budget_wave1": 2,
+            "dqn": {"eval_freq_episodes": 2, "min_buffer_size": 4, "batch_size": 4},
+            "ppo": {"total_timesteps": 8, "eval_freq_steps": 8, "n_steps": 8, "batch_size": 4, "n_epochs": 2},
+        },
+        algorithms=["dqn", "ppo"],
+        seeds=[42],
+        env_factory=lambda: MockMediAllocEnv(episode_len=4),
+        validation_scenarios=[{"scenario_seed": 100001, "bed_capacity": 8, "workload_rho": 0.6}],
+        validation_manifest_path=manifest_file,
+        scenarios_config_path=sc_cfg,
+        calibration_report_path=cal_file,
+        output_root=tmp_path / "wave_m",
+        log_root=tmp_path / "wave_l",
+        allow_unfrozen=True,
+    )
+    assert len(wave_res) == 2
+    wave_seeds = collect_training_seeds_from_logs(tmp_path / "wave_l")
+    assert all(10 <= s <= 25 and s not in {12, 13, 14} for s in wave_seeds)
+
 
 def test_real_icu_environment_integration(tmp_path: Path) -> None:
     """Real ICUEnvironment integration test (auto-runs once feat/env is available)."""
@@ -625,12 +650,15 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
     e_s_override = 41.3 if env_cfg.get("E_S_rounded") is None else None
     allow_unfrozen = not Path("results/freeze_record.json").exists()
 
-    # 1. resolve_env_factory() resolves Member 1's actual ICUEnvironment.
+    # 1. resolve_env_factory() resolves Member 1's actual ICUEnvironment + passes official check_env().
+    from gymnasium.utils.env_checker import check_env
+
     factory = resolve_env_factory(reward_id="R1", E_S_rounded_override=e_s_override)
     env = factory()
     assert isinstance(env, env_mod.ICUEnvironment)
 
     try:
+        check_env(env, skip_render_check=True)
         # 2. reset(seed=..., options=...), (13,) float32 obs, (4,) bool mask, and 5-tuple step().
         obs, reset_info = env.reset(
             seed=42,

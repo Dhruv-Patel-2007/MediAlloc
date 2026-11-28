@@ -150,6 +150,7 @@ def _train_single_run(
     test_manifest_path: str | Path = "data/scenario_manifests/test_manifest.json",
     scenarios_config_path: str | Path = "configs/scenarios.yaml",
     freeze_record_path: str | Path = "results/freeze_record.json",
+    calibration_report_path: str | Path = "results/calibration_report.json",
     output_root: str | Path = "models",
     log_root: str | Path = "results/logs",
     tensorboard_log: str | None = None,
@@ -185,6 +186,7 @@ def _train_single_run(
                 output_dir=output_dir,
                 log_dir=log_dir,
                 freeze_record_path=str(freeze_record_path),
+                calibration_report_path=str(calibration_report_path),
                 scenarios_config_path=str(scenarios_config_path),
                 validation_manifest_path=str(validation_manifest_path),
                 test_manifest_path=str(test_manifest_path),
@@ -199,7 +201,8 @@ def _train_single_run(
 
     if algorithm == "ppo":
         ppo_section = _clean_yaml_algo_section(dict(config.get("ppo", {})), {})
-        total_timesteps = int(ppo_section.pop("total_timesteps", 600_000))
+        default_ppo_timesteps = int(wave_budget) * 400 if wave_budget is not None else 600_000
+        total_timesteps = int(ppo_section.pop("total_timesteps", default_ppo_timesteps))
         eval_freq_steps = int(ppo_section.pop("eval_freq_steps", 25_000))
         output_dir = str(ppo_section.pop("output_dir", Path(output_root) / "ppo"))
         log_dir = str(ppo_section.pop("log_dir", Path(log_root) / "ppo"))
@@ -215,6 +218,7 @@ def _train_single_run(
                 output_dir=output_dir,
                 log_dir=log_dir,
                 freeze_record_path=str(freeze_record_path),
+                calibration_report_path=str(calibration_report_path),
                 scenarios_config_path=str(scenarios_config_path),
                 validation_manifest_path=str(validation_manifest_path),
                 test_manifest_path=str(test_manifest_path),
@@ -244,6 +248,7 @@ def run_wave(
     test_manifest_path: str | Path = "data/scenario_manifests/test_manifest.json",
     scenarios_config_path: str | Path = "configs/scenarios.yaml",
     freeze_record_path: str | Path = "results/freeze_record.json",
+    calibration_report_path: str | Path = "results/calibration_report.json",
     output_root: str | Path = "models",
     log_root: str | Path = "results/logs",
     tensorboard_log: str | None = None,
@@ -279,6 +284,7 @@ def run_wave(
                         test_manifest_path=test_manifest_path,
                         scenarios_config_path=scenarios_config_path,
                         freeze_record_path=freeze_record_path,
+                        calibration_report_path=calibration_report_path,
                         output_root=output_root,
                         log_root=log_root,
                         tensorboard_log=tensorboard_log,
@@ -305,6 +311,7 @@ def run_wave(
                         test_manifest_path=test_manifest_path,
                         scenarios_config_path=scenarios_config_path,
                         freeze_record_path=freeze_record_path,
+                        calibration_report_path=calibration_report_path,
                         output_root=output_root,
                         log_root=log_root,
                         tensorboard_log=tensorboard_log,
@@ -330,6 +337,7 @@ def run_wave(
                     test_manifest_path=test_manifest_path,
                     scenarios_config_path=scenarios_config_path,
                     freeze_record_path=freeze_record_path,
+                    calibration_report_path=calibration_report_path,
                     output_root=output_root,
                     log_root=log_root,
                     tensorboard_log=tensorboard_log,
@@ -355,6 +363,7 @@ def main() -> None:
     parser.add_argument("--test-manifest", default="data/scenario_manifests/test_manifest.json")
     parser.add_argument("--scenarios-config", default="configs/scenarios.yaml")
     parser.add_argument("--freeze-record", default="results/freeze_record.json")
+    parser.add_argument("--calibration-report", default="results/calibration_report.json")
     parser.add_argument("--output-root", default="models")
     parser.add_argument("--log-root", default="results/logs")
     parser.add_argument("--tb-log", default=None, help="Optional TensorBoard log directory.")
@@ -386,6 +395,7 @@ def main() -> None:
         test_manifest_path=args.test_manifest,
         scenarios_config_path=args.scenarios_config,
         freeze_record_path=args.freeze_record,
+        calibration_report_path=args.calibration_report,
         output_root=args.output_root,
         log_root=args.log_root,
         tensorboard_log=args.tb_log,
