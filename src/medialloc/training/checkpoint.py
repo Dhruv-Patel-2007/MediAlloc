@@ -319,8 +319,8 @@ def load_checkpoint(
     mask_fn: Callable[[gym.Env], Any] | None = None,
     device: str = "auto",
     require_training_complete: bool = False,
-) -> tuple[DQNAgent | MaskablePPOAgent, CheckpointMetadata]:
-    """Load and validate metadata, then restore the corresponding DQN or PPO checkpoint."""
+) -> tuple[DQNAgent | MaskablePPOAgent | Any, CheckpointMetadata]:
+    """Load and validate metadata, then restore a DQN, PPO, or Q-Learning checkpoint."""
     target = Path(path)
     metadata = load_metadata(
         target, require_training_complete=require_training_complete
@@ -328,7 +328,7 @@ def load_checkpoint(
     model_file = Path(metadata.model_path)
     if not model_file.exists():
         meta_dir = target if target.is_dir() else target.parent
-        if target.suffix in (".pt", ".zip") and target.exists():
+        if target.suffix in (".pt", ".zip", ".npz") and target.exists():
             model_file = target
         elif (meta_dir / model_file.name).exists():
             model_file = meta_dir / model_file.name
@@ -339,14 +339,21 @@ def load_checkpoint(
         )
 
     if metadata.algorithm == "dqn":
-        agent: DQNAgent | MaskablePPOAgent = DQNAgent.load(model_file, device=device)
+        agent: Any = DQNAgent.load(model_file, device=device)
     elif metadata.algorithm == "ppo":
         agent = MaskablePPOAgent.load(
             model_file, env=env, mask_fn=mask_fn, device=device
         )
+    elif metadata.algorithm == "q_learning":
+        try:
+            from medialloc.agents.q_learning import QLearningAgent
+        except ImportError as exc:
+            raise RuntimeError(
+                "Member 3's `medialloc.agents.q_learning` module is required to load "
+                "`q_learning` checkpoints."
+            ) from exc
+        agent = QLearningAgent.load(model_file)
     else:
-        raise NotImplementedError(
-            f"Algorithm {metadata.algorithm!r} checkpoint loading should be handled by Member 3's Q-Learning loader."
-        )
+        raise ValueError(f"Unsupported algorithm {metadata.algorithm!r}.")
 
     return agent, metadata

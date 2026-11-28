@@ -767,3 +767,175 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
         assert dqn_eval["num_scenarios"] == 2
         assert ppo_eval["num_scenarios"] == 2
         assert ppo_eval["max_invalid_action_prob"] == 0.0
+
+        # 7. Request M3-4: when Member 3's modules are present, run_wave + load_checkpoint(.npz) work end-to-end.
+        try:
+            from medialloc.agents.q_learning import QLearningAgent
+            from medialloc.evaluation.evaluate_q_learning import evaluate_q_learning
+            from medialloc.training.checkpoint import load_checkpoint
+            from medialloc.training.run_wave import run_wave
+        except ImportError:
+            QLearningAgent = None  # type: ignore[assignment]
+
+        if QLearningAgent is not None:
+            wave_out = run_wave(
+                1,
+                config_path=None,
+                config_override={
+                    "episode_budget_wave1": 2,
+                    "dqn": {"eval_freq_episodes": 2, "min_buffer_size": 16, "batch_size": 16},
+                    "ppo": {"total_timesteps": 32, "eval_freq_steps": 32, "n_steps": 16, "batch_size": 8, "n_epochs": 2},
+                },
+                seeds=[42],
+                validation_scenarios=val_subset,
+                output_root=tmp_path / "m3_wave_models",
+                log_root=tmp_path / "m3_wave_logs",
+                E_S_rounded_override=e_s_override,
+                allow_unfrozen=allow_unfrozen,
+                smoke_test=True,
+            )
+            assert [r["algorithm"] for r in wave_out] == ["q_learning", "dqn", "ppo"]
+            ql_res = wave_out[0]
+            loaded_ql, ql_meta = load_checkpoint(
+                ql_res["final_checkpoint_path"], require_training_complete=True
+            )
+            assert isinstance(loaded_ql, QLearningAgent)
+            assert ql_meta.algorithm == "q_learning"
+            ql_eval = evaluate_q_learning(
+                ql_res["final_checkpoint_path"],
+                scenarios=load_scenario_manifest(test_manifest)[:2],
+                manifest_path=test_manifest,
+                E_S_rounded_override=e_s_override,
+                require_training_complete=True,
+            )
+            assert ql_eval["num_scenarios"] == 2
+
+
+def test_m3_q_learning_checkpoint_and_wave_bridge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Standalone unit test for Request M3-4: .npz load_checkpoint + run_wave q_learning dispatch."""
+    import dataclasses
+    import sys
+    import types
+
+    @dataclasses.dataclass
+    class _FakeQLConfig:
+        alpha: float | None = None
+        gamma: float = 0.99
+        epsilon_start: float | None = None
+        epsilon_min: float | None = None
+        epsilon_decay: float | None = None
+        fallback_visit_threshold: int = 5
+        queue_norm_const: float = 10.0
+        seed: int | None = None
+
+        @classmethod
+        def from_dict(cls, data: dict) -> "_FakeQLConfig":
+            return cls(**data)
+
+        @classmethod
+        def provisional_smoke_defaults(cls, **kwargs) -> "_FakeQLConfig":
+            return cls(alpha=0.1, epsilon_start=1.0, epsilon_min=0.05, epsilon_decay=0.995, **kwargs)
+
+    class _FakeQLAgent:
+        def __init__(self, marker: str = "ok") -> None:
+            self.marker = marker
+
+        def save(self, path: str | Path) -> Path:
+            target = Path(path)
+            if target.suffix != ".npz":
+                target = target.with_suffix(".npz")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(target, q_table=np.zeros((2, 4)))
+            return target
+
+        @classmethod
+        def load(cls, path: str | Path) -> "_FakeQLAgent":
+            with np.load(Path(path), allow_pickle=False) as archive:
+                assert "q_table" in archive
+            return cls(marker=Path(path).name)
+
+    @dataclasses.dataclass
+    class _FakeQLTrainConfig:
+        experiment: str = "A"
+        reward_id: str = "R1"
+        training_run_seed: int = 123
+        num_episodes: int | None = None
+        eval_freq_episodes: int = 100
+        wave: int = 1
+        output_dir: str = "models/q_learning"
+        log_dir: str = "results/logs/q_learning"
+        experiments_config_path: str = "configs/experiments.yaml"
+        freeze_record_path: str = "results/freeze_record.json"
+        calibration_report_path: str = "results/calibration_report.json"
+        scenarios_config_path: str = "configs/scenarios.yaml"
+        validation_manifest_path: str = "data/scenario_manifests/validation_manifest.json"
+        test_manifest_path: str = "data/scenario_manifests/test_manifest.json"
+        validation_manifest_id: str = "val_manifest_v1"
+        test_manifest_id: str = "test_manifest_v1"
+        E_S_rounded_override: float | None = None
+        allow_unfrozen: bool = False
+        smoke_test: bool = False
+
+    captured_calls: list[tuple[_FakeQLTrainConfig, _FakeQLConfig | None]] = []
+
+    def _fake_train_ql(cfg: _FakeQLTrainConfig, q_learning_cfg=None, **_kwargs) -> dict:
+        captured_calls.append((cfg, q_learning_cfg))
+        return {"algorithm": "q_learning", "training_run_seed": cfg.training_run_seed}
+
+    fake_agent_mod = types.ModuleType("medialloc.agents.q_learning")
+    fake_agent_mod.QLearningConfig = _FakeQLConfig  # type: ignore[attr-defined]
+    fake_agent_mod.QLearningAgent = _FakeQLAgent  # type: ignore[attr-defined]
+
+    fake_train_mod = types.ModuleType("medialloc.training.train_q_learning")
+    fake_train_mod.QLearningTrainConfig = _FakeQLTrainConfig  # type: ignore[attr-defined]
+    fake_train_mod.train_q_learning = _fake_train_ql  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "medialloc.agents.q_learning", fake_agent_mod)
+    monkeypatch.setitem(sys.modules, "medialloc.training.train_q_learning", fake_train_mod)
+
+    # 1. Checkpoint save & .npz load_checkpoint dispatch for algorithm='q_learning'.
+    ql_model_path = tmp_path / "ql" / "expA_R1_seed123.npz"
+    ql_meta = build_checkpoint_metadata(
+        algorithm="q_learning",
+        reward_id="R1",
+        experiment="A",
+        training_run_seed=123,
+        training_episodes_completed=5,
+        training_steps=20,
+        model_path=ql_model_path,
+    )
+    saved_model, _ = save_checkpoint(_FakeQLAgent(), ql_model_path, ql_meta)
+    loaded, loaded_meta = load_checkpoint(saved_model)
+    assert isinstance(loaded, _FakeQLAgent)
+    assert loaded.marker == "expA_R1_seed123.npz"
+    assert loaded_meta.algorithm == "q_learning"
+
+    # 2. run_wave dispatches 'q_learning' cleanly, drops unknown YAML keys, and forwards smoke_test.
+    wave_res = run_wave(
+        1,
+        config_path=None,
+        config_override={
+            "episode_budget_wave1": 3,
+            "q_learning": {
+                "alpha": None,
+                "fallback_visit_threshold": 7,
+                "extra_unused_key": "ignored",
+            },
+        },
+        algorithms=["q_learning"],
+        seeds=[42],
+        calibration_report_path=tmp_path / "custom_cal.json",
+        output_root=tmp_path / "models",
+        log_root=tmp_path / "logs",
+        allow_unfrozen=True,
+        smoke_test=True,
+    )
+    assert wave_res == [{"algorithm": "q_learning", "training_run_seed": 42}]
+    train_cfg, ql_cfg = captured_calls[0]
+    assert train_cfg.num_episodes == 3
+    assert train_cfg.smoke_test is True
+    assert train_cfg.calibration_report_path == str(tmp_path / "custom_cal.json")
+    assert Path(train_cfg.output_dir).name == "q_learning"
+    assert ql_cfg is not None and ql_cfg.alpha == 0.1 and ql_cfg.fallback_visit_threshold == 7

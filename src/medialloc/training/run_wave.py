@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import fields
+import importlib.util
 import json
 import time
 from pathlib import Path
@@ -23,6 +25,7 @@ from medialloc.training._common import (
 from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
 from medialloc.training.train_ppo import PPOTrainConfig, train_ppo
 
+AlgorithmName = Literal["q_learning", "dqn", "ppo"]
 DEFAULT_SEEDS: tuple[int, ...] = (123, 456, 789)
 
 
@@ -137,7 +140,7 @@ def _clean_yaml_algo_section(
 
 
 def _train_single_run(
-    algorithm: Literal["dqn", "ppo"],
+    algorithm: AlgorithmName,
     experiment: Literal["A", "B"],
     reward_id: Literal["R1", "R2", "R3"],
     seed: int,
@@ -149,6 +152,7 @@ def _train_single_run(
     validation_manifest_path: str | Path = "data/scenario_manifests/validation_manifest.json",
     test_manifest_path: str | Path = "data/scenario_manifests/test_manifest.json",
     scenarios_config_path: str | Path = "configs/scenarios.yaml",
+    experiments_config_path: str | Path = "configs/experiments.yaml",
     freeze_record_path: str | Path = "results/freeze_record.json",
     calibration_report_path: str | Path = "results/calibration_report.json",
     output_root: str | Path = "models",
@@ -156,8 +160,69 @@ def _train_single_run(
     tensorboard_log: str | None = None,
     E_S_rounded_override: float | None = None,
     allow_unfrozen: bool = False,
+    smoke_test: bool = False,
 ) -> dict[str, Any]:
     wave_budget = config.get(f"episode_budget_wave{wave}")
+    if algorithm == "q_learning":
+        try:
+            from medialloc.agents.q_learning import QLearningConfig
+            from medialloc.training.train_q_learning import (
+                QLearningTrainConfig,
+                train_q_learning,
+            )
+        except ImportError as exc:
+            raise RuntimeError(
+                "Member 3's Q-Learning modules (`medialloc.agents.q_learning` and "
+                "`medialloc.training.train_q_learning`) are required for `algorithm='q_learning'`."
+            ) from exc
+
+        ql_section = _clean_yaml_algo_section(dict(config.get("q_learning", {})), {})
+        ql_smoke = bool(ql_section.pop("smoke_test", smoke_test))
+        raw_budget = ql_section.pop("num_episodes", wave_budget)
+        num_episodes = int(raw_budget) if raw_budget is not None else None
+        eval_freq_episodes = int(ql_section.pop("eval_freq_episodes", 100))
+        output_dir = str(ql_section.pop("output_dir", Path(output_root) / "q_learning"))
+        log_dir = str(ql_section.pop("log_dir", Path(log_root) / "q_learning"))
+
+        known_ql_fields = {f.name for f in fields(QLearningConfig)}
+        ql_cfg_kwargs = {k: v for k, v in ql_section.items() if k in known_ql_fields}
+        required_ql = ("alpha", "epsilon_start", "epsilon_min", "epsilon_decay")
+        if all(k in ql_cfg_kwargs for k in required_ql):
+            ql_cfg: QLearningConfig | None = QLearningConfig.from_dict({**ql_cfg_kwargs, "seed": seed})
+        elif ql_smoke:
+            ql_cfg = QLearningConfig.provisional_smoke_defaults(
+                seed=seed,
+                fallback_visit_threshold=int(ql_cfg_kwargs.get("fallback_visit_threshold", 5)),
+                queue_norm_const=float(ql_cfg_kwargs.get("queue_norm_const", 10.0)),
+            )
+        else:
+            ql_cfg = QLearningConfig.from_dict({**ql_cfg_kwargs, "seed": seed})
+
+        return train_q_learning(
+            QLearningTrainConfig(
+                experiment=experiment,
+                reward_id=reward_id,
+                training_run_seed=seed,
+                num_episodes=num_episodes,
+                eval_freq_episodes=eval_freq_episodes,
+                wave=wave,
+                output_dir=output_dir,
+                log_dir=log_dir,
+                experiments_config_path=str(experiments_config_path),
+                freeze_record_path=str(freeze_record_path),
+                calibration_report_path=str(calibration_report_path),
+                scenarios_config_path=str(scenarios_config_path),
+                validation_manifest_path=str(validation_manifest_path),
+                test_manifest_path=str(test_manifest_path),
+                E_S_rounded_override=E_S_rounded_override,
+                allow_unfrozen=allow_unfrozen,
+                smoke_test=ql_smoke,
+            ),
+            q_learning_cfg=ql_cfg,
+            env_factory=env_factory,
+            validation_scenarios=validation_scenarios,
+        )
+
     if algorithm == "dqn":
         dqn_section = _clean_yaml_algo_section(
             dict(config.get("dqn", {})),
@@ -231,7 +296,9 @@ def _train_single_run(
             validation_scenarios=validation_scenarios,
         )
 
-    raise ValueError(f"Unsupported Member 4 algorithm {algorithm!r}; expected 'dqn' or 'ppo'.")
+    raise ValueError(
+        f"Unsupported algorithm {algorithm!r}; expected 'q_learning', 'dqn', or 'ppo'."
+    )
 
 
 def run_wave(
@@ -239,8 +306,8 @@ def run_wave(
     *,
     config_path: str | Path | None = "configs/experiments.yaml",
     config_override: dict[str, Any] | None = None,
-    algorithms: Iterable[Literal["dqn", "ppo"]] | None = None,
-    selected_algorithm: Literal["dqn", "ppo"] = "ppo",
+    algorithms: Iterable[AlgorithmName] | None = None,
+    selected_algorithm: AlgorithmName = "ppo",
     seeds: Iterable[int] | None = None,
     env_factory: Callable[..., gym.Env] | None = None,
     validation_scenarios: list[dict[str, Any] | int] | None = None,
@@ -254,6 +321,7 @@ def run_wave(
     tensorboard_log: str | None = None,
     E_S_rounded_override: float | None = None,
     allow_unfrozen: bool = False,
+    smoke_test: bool = False,
 ) -> list[dict[str, Any]]:
     """Execute Wave 1 (Exp A/R1), Wave 2 (Exp A/R2+R3), or Wave 3 (Exp B/R1)."""
     ensure_freeze_gate(
@@ -264,10 +332,16 @@ def run_wave(
     cfg = {**load_experiments_config(config_path), **(config_override or {})}
     yaml_seeds = cfg.get(f"wave{wave}_training_run_seeds") or cfg.get("seeds") or DEFAULT_SEEDS
     run_seeds = [int(s) for s in (seeds or yaml_seeds)]
+    exp_cfg_path = config_path if config_path is not None else "configs/experiments.yaml"
     results: list[dict[str, Any]] = []
 
     if wave == 1:
-        wave_algos = list(algorithms or ("dqn", "ppo"))
+        if algorithms is not None:
+            wave_algos = list(algorithms)
+        elif importlib.util.find_spec("medialloc.training.train_q_learning") is not None:
+            wave_algos = ["q_learning", "dqn", "ppo"]
+        else:
+            wave_algos = ["dqn", "ppo"]
         for algo in wave_algos:
             for seed in run_seeds:
                 results.append(
@@ -283,6 +357,7 @@ def run_wave(
                         validation_manifest_path=validation_manifest_path,
                         test_manifest_path=test_manifest_path,
                         scenarios_config_path=scenarios_config_path,
+                        experiments_config_path=exp_cfg_path,
                         freeze_record_path=freeze_record_path,
                         calibration_report_path=calibration_report_path,
                         output_root=output_root,
@@ -290,6 +365,7 @@ def run_wave(
                         tensorboard_log=tensorboard_log,
                         E_S_rounded_override=E_S_rounded_override,
                         allow_unfrozen=allow_unfrozen,
+                        smoke_test=smoke_test,
                     )
                 )
         return results
@@ -310,6 +386,7 @@ def run_wave(
                         validation_manifest_path=validation_manifest_path,
                         test_manifest_path=test_manifest_path,
                         scenarios_config_path=scenarios_config_path,
+                        experiments_config_path=exp_cfg_path,
                         freeze_record_path=freeze_record_path,
                         calibration_report_path=calibration_report_path,
                         output_root=output_root,
@@ -317,6 +394,7 @@ def run_wave(
                         tensorboard_log=tensorboard_log,
                         E_S_rounded_override=E_S_rounded_override,
                         allow_unfrozen=allow_unfrozen,
+                        smoke_test=smoke_test,
                     )
                 )
         return results
@@ -336,6 +414,7 @@ def run_wave(
                     validation_manifest_path=validation_manifest_path,
                     test_manifest_path=test_manifest_path,
                     scenarios_config_path=scenarios_config_path,
+                    experiments_config_path=exp_cfg_path,
                     freeze_record_path=freeze_record_path,
                     calibration_report_path=calibration_report_path,
                     output_root=output_root,
@@ -343,6 +422,7 @@ def run_wave(
                     tensorboard_log=tensorboard_log,
                     E_S_rounded_override=E_S_rounded_override,
                     allow_unfrozen=allow_unfrozen,
+                    smoke_test=smoke_test,
                 )
             )
         return results
@@ -356,8 +436,8 @@ def main() -> None:
     parser.add_argument("--benchmark", action="store_true", help="Benchmark env, DQN, and PPO steps/sec.")
     parser.add_argument("--benchmark-steps", type=int, default=1_000)
     parser.add_argument("--config", default="configs/experiments.yaml")
-    parser.add_argument("--algorithms", nargs="+", choices=["dqn", "ppo"])
-    parser.add_argument("--selected-algorithm", choices=["dqn", "ppo"], default="ppo")
+    parser.add_argument("--algorithms", nargs="+", choices=["q_learning", "dqn", "ppo"])
+    parser.add_argument("--selected-algorithm", choices=["q_learning", "dqn", "ppo"], default="ppo")
     parser.add_argument("--seeds", type=int, nargs="+")
     parser.add_argument("--val-manifest", default="data/scenario_manifests/validation_manifest.json")
     parser.add_argument("--test-manifest", default="data/scenario_manifests/test_manifest.json")
@@ -369,6 +449,7 @@ def main() -> None:
     parser.add_argument("--tb-log", default=None, help="Optional TensorBoard log directory.")
     parser.add_argument("--e-s-rounded-override", type=float, default=None, help="Smoke-test only E[S_rounded] override.")
     parser.add_argument("--allow-unfrozen", action="store_true")
+    parser.add_argument("--smoke-test", action="store_true", help="Enable bounded Q-Learning smoke defaults.")
     args = parser.parse_args()
 
     if args.benchmark:
@@ -401,6 +482,7 @@ def main() -> None:
         tensorboard_log=args.tb_log,
         E_S_rounded_override=args.e_s_rounded_override,
         allow_unfrozen=args.allow_unfrozen,
+        smoke_test=args.smoke_test,
     )
     print(json.dumps(summary, indent=2))
 
