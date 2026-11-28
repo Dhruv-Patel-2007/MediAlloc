@@ -52,12 +52,19 @@ class _MockGymICUEnv(gym.Env):
 
     metadata = {"render_modes": []}
 
-    def __init__(self, episode_len: int = 6, start_all_valid: bool = False) -> None:
+    def __init__(
+        self,
+        episode_len: int = 6,
+        start_all_valid: bool = False,
+        B: int = 10,
+        **_kwargs: Any,
+    ) -> None:
         super().__init__()
         self.observation_space = gym.spaces.Box(
             low=0.0, high=3.0, shape=(13,), dtype=np.float32
         )
         self.action_space = gym.spaces.Discrete(4)
+        self.B = int(B)
         self._episode_len = episode_len
         self._start_all_valid = start_all_valid
         self._step_count = 0
@@ -91,10 +98,12 @@ class _MockGymICUEnv(gym.Env):
         options: dict[str, Any] | None = None,
     ) -> tuple[np.ndarray, dict[str, Any]]:
         super().reset(seed=seed)
+        if options and ("bed_capacity" in options or "B" in options):
+            self.B = int(options.get("bed_capacity", options.get("B")))
         self._rng = np.random.default_rng(seed)
         self._step_count = 0
         self._obs, self._mask = self._sample_state()
-        return self._obs.copy(), {"action_mask": self._mask.copy()}
+        return self._obs.copy(), {"action_mask": self._mask.copy(), "bed_capacity": self.B}
 
     def step(self, action: int) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         if not self._mask[action]:
@@ -264,6 +273,74 @@ def test_q_learning_masked_bellman_targets_and_truncation_bootstrap() -> None:
     assert agent.q_table[s_term, 3] == pytest.approx(0.5 * 2.5, abs=1e-12)
 
 
+def test_q_learning_agent_action_mask_and_wait_invariants() -> None:
+    """Verify QLearningAgent exploratory/deterministic select_action and update enforce masks & WAIT."""
+    ql_mod = pytest.importorskip("medialloc.agents.q_learning")
+    cfg = ql_mod.QLearningConfig(
+        alpha=0.1,
+        gamma=0.99,
+        epsilon_start=0.0,
+        epsilon_min=0.0,
+        epsilon_decay=1.0,
+        seed=123,
+    )
+    agent = ql_mod.QLearningAgent(cfg)
+    obs = np.zeros(13, dtype=np.float32)
+    obs[0] = 0.2  # 2 free beds at B=10
+    s = ql_mod.discretize_observation(obs, bed_capacity=10)
+
+    # Higher Q-values on invalid actions (0, 2) must be ignored under mask [False, True, False, True].
+    agent.q_table[s] = np.array([999.0, 1.0, 500.0, 2.0], dtype=np.float64)
+    agent.state_visits[s] = 10  # bypass fallback to verify learned greedy masking
+    mask = np.array([False, True, False, True], dtype=bool)
+
+    assert agent.select_action(obs, mask, bed_capacity=10, deterministic=False) == 3
+    assert agent.select_action(obs, mask, bed_capacity=10, deterministic=True, use_fallback=False) == 3
+    assert agent.select_action(obs, mask, bed_capacity=10, deterministic=True, use_fallback=True) == 3
+
+    agent.epsilon = 1.0
+    sampled = {
+        agent.select_action(obs, mask, bed_capacity=10, deterministic=False)
+        for _ in range(40)
+    }
+    assert sampled.issubset({1, 3})
+
+    # Low-visit state (< fallback_visit_threshold=5): use_fallback=True routes to Fixed Priority (1),
+    # while use_fallback=False retains learned Q-table greedy choice (3) without mutating visits.
+    obs_low = np.zeros(13, dtype=np.float32)
+    obs_low[0] = 0.1  # 1 free bed at B=10 -> distinct low-visit state
+    s_low = ql_mod.discretize_observation(obs_low, bed_capacity=10)
+    assert s_low != s
+    agent.q_table[s_low] = np.array([999.0, 0.5, 500.0, 5.0], dtype=np.float64)
+    agent.state_visits[s_low] = 2
+    agent.reset_inference_stats()
+    assert agent.select_action(obs_low, mask, bed_capacity=10, deterministic=True, use_fallback=True) == 1
+    assert agent.fallback_count == 1
+    assert agent.select_action(obs_low, mask, bed_capacity=10, deterministic=True, use_fallback=False) == 3
+    assert agent.fallback_count == 1
+    assert agent.state_visits[s_low] == 2
+
+    for valid_mask in ([True, False, False, True], [False, False, False, True]):
+        validated = ql_mod.validate_action_mask(valid_mask)
+        assert bool(validated[3]) is True
+
+    for invalid_mask in (
+        [True, False, False, False],
+        [False, False, False, False],
+        [True, False, True],
+    ):
+        with pytest.raises(ValueError):
+            ql_mod.validate_action_mask(invalid_mask)
+
+    wait_disabled = np.array([True, False, False, False], dtype=bool)
+    with pytest.raises(ValueError):
+        agent.select_action(obs, wait_disabled, bed_capacity=10, deterministic=False)
+    with pytest.raises(ValueError):
+        agent.select_action(obs, wait_disabled, bed_capacity=10, deterministic=True)
+    with pytest.raises(ValueError):
+        agent.update(obs, 0, 0.0, obs, False, wait_disabled, bed_capacity=10)
+
+
 def test_dqn_masked_selection_and_masked_bellman_targets() -> None:
     """Verify M4 DQN masked action selection and masked Bellman target maximization."""
     with pytest.raises(ValueError):
@@ -363,12 +440,14 @@ def test_maskable_ppo_live_env_zero_invalid_action_probability() -> None:
 
 
 def test_checkpoint_save_load_round_trip_dqn_and_ppo(tmp_path: Path) -> None:
-    """Verify `.pt` and `.zip` checkpoints + `metadata.json` preserve exact state and predictions."""
+    """Verify `.pt` and `.zip` checkpoints + `metadata.json` preserve exact state and completion."""
     obs = np.full(13, 0.3, dtype=np.float32)
     mask = np.array([False, True, True, True], dtype=bool)
 
     # 1. DQN (.pt)
     dqn = DQNAgent(DQNConfig(seed=123))
+    dqn.env_steps = 12
+    dqn.train_steps = 6
     dqn_path = tmp_path / "expA_R1_seed123.pt"
     dqn_meta = build_checkpoint_metadata(
         algorithm="dqn",
@@ -378,15 +457,18 @@ def test_checkpoint_save_load_round_trip_dqn_and_ppo(tmp_path: Path) -> None:
         training_episodes_completed=10,
         training_steps=100,
         model_path=dqn_path,
+        training_complete=True,
     )
     _, dqn_meta_path = save_checkpoint(dqn, dqn_path, dqn_meta)
     raw_dqn_meta = json.loads(dqn_meta_path.read_text(encoding="utf-8"))
     for key in REQUIRED_METADATA_FIELDS:
         assert key in raw_dqn_meta
 
-    loaded_dqn, loaded_dqn_meta = load_checkpoint(dqn_meta_path)
+    loaded_dqn, loaded_dqn_meta = load_checkpoint(dqn_meta_path, require_training_complete=True)
     assert isinstance(loaded_dqn, DQNAgent)
     assert loaded_dqn_meta.algorithm == "dqn"
+    assert loaded_dqn_meta.training_complete is True
+    assert loaded_dqn.env_steps == 12 and loaded_dqn.train_steps == 6
     assert np.allclose(loaded_dqn.q_values(obs, mask), dqn.q_values(obs, mask))
 
     # 2. MaskablePPO (.zip)
@@ -403,15 +485,38 @@ def test_checkpoint_save_load_round_trip_dqn_and_ppo(tmp_path: Path) -> None:
         training_episodes_completed=5,
         training_steps=40,
         model_path=ppo_path,
+        training_complete=True,
     )
     _, ppo_meta_path = save_checkpoint(ppo, ppo_path, ppo_meta)
-    loaded_ppo, loaded_ppo_meta = load_checkpoint(ppo_meta_path, env=_MockGymICUEnv())
+    loaded_ppo, loaded_ppo_meta = load_checkpoint(
+        ppo_meta_path, env=_MockGymICUEnv(), require_training_complete=True
+    )
     assert isinstance(loaded_ppo, MaskablePPOAgent)
     assert loaded_ppo_meta.algorithm == "ppo"
+    assert loaded_ppo_meta.training_complete is True
     assert np.allclose(
         loaded_ppo.action_probabilities(obs, mask),
         ppo.action_probabilities(obs, mask),
     )
+
+    # Incomplete checkpoint rejection when require_training_complete=True.
+    incomplete_path = tmp_path / "incomplete_dqn.pt"
+    save_checkpoint(
+        dqn,
+        incomplete_path,
+        build_checkpoint_metadata(
+            algorithm="dqn",
+            reward_id="R1",
+            experiment="A",
+            training_run_seed=123,
+            training_episodes_completed=1,
+            training_steps=8,
+            model_path=incomplete_path,
+            training_complete=False,
+        ),
+    )
+    with pytest.raises(ValueError, match="training_complete=False"):
+        load_checkpoint(incomplete_path, require_training_complete=True)
 
     bad = dict(raw_dqn_meta)
     bad["environment_version"] = "3.0.0"
@@ -420,7 +525,7 @@ def test_checkpoint_save_load_round_trip_dqn_and_ppo(tmp_path: Path) -> None:
 
 
 def test_checkpoint_save_load_round_trip_q_learning(tmp_path: Path) -> None:
-    """Verify `.npz` Q-Learning checkpoints + `metadata.json` preserve Q-table, visits, and fallback."""
+    """Verify `.npz` Q-Learning checkpoints (direct + shared) preserve Q-table, counters, and RNG state."""
     ql_mod = pytest.importorskip("medialloc.agents.q_learning")
     obs = np.full(13, 0.3, dtype=np.float32)
     mask = np.array([False, True, True, True], dtype=bool)
@@ -429,10 +534,21 @@ def test_checkpoint_save_load_round_trip_q_learning(tmp_path: Path) -> None:
     s_visited = ql_mod.discretize_observation(obs, bed_capacity=10)
     ql.q_table[s_visited] = np.array([0.1, -0.2, 5.5, -1.0], dtype=np.float64)
     ql.state_visits[s_visited] = 10
-    ql.epsilon = 0.25
     ql.env_steps = 50
     ql.train_steps = 50
+    ql.decay_epsilon()
 
+    # 1. Direct QLearningAgent save/load round-trip
+    direct_path = ql.save(tmp_path / "direct_ql.npz")
+    loaded_direct = ql_mod.QLearningAgent.load(direct_path)
+    assert isinstance(loaded_direct, ql_mod.QLearningAgent)
+    assert np.array_equal(loaded_direct.q_table, ql.q_table)
+    assert np.array_equal(loaded_direct.state_visits, ql.state_visits)
+    assert np.isclose(loaded_direct.epsilon, ql.epsilon)
+    assert loaded_direct.env_steps == 50 and loaded_direct.train_steps == 50
+    assert loaded_direct.rng.bit_generator.state == ql.rng.bit_generator.state
+
+    # 2. Shared M4 save_checkpoint / load_checkpoint round-trip with training_complete metadata
     ql_path = tmp_path / "expA_R1_seed123.npz"
     ql_meta = build_checkpoint_metadata(
         algorithm="q_learning",
@@ -442,15 +558,39 @@ def test_checkpoint_save_load_round_trip_q_learning(tmp_path: Path) -> None:
         training_episodes_completed=5,
         training_steps=50,
         model_path=ql_path,
+        training_complete=True,
     )
     _, ql_meta_path = save_checkpoint(ql, ql_path, ql_meta)
-    loaded_ql, loaded_ql_meta = load_checkpoint(ql_meta_path)
+    loaded_ql, loaded_ql_meta = load_checkpoint(ql_meta_path, require_training_complete=True)
     assert isinstance(loaded_ql, ql_mod.QLearningAgent)
     assert loaded_ql_meta.algorithm == "q_learning"
+    assert loaded_ql_meta.training_complete is True
+    assert loaded_ql_meta.training_run_seed == 123
     assert np.array_equal(loaded_ql.q_table, ql.q_table)
     assert np.array_equal(loaded_ql.state_visits, ql.state_visits)
-    assert loaded_ql.epsilon == pytest.approx(ql.epsilon)
+    assert np.isclose(loaded_ql.epsilon, ql.epsilon)
+    assert loaded_ql.env_steps == 50 and loaded_ql.train_steps == 50
+    assert loaded_ql.rng.bit_generator.state == ql.rng.bit_generator.state
     assert loaded_ql.select_action(obs, mask, bed_capacity=10, deterministic=True) == 2
+
+    # Incomplete Q-Learning checkpoint must be rejected when require_training_complete=True.
+    inc_ql_path = tmp_path / "incomplete_ql.npz"
+    save_checkpoint(
+        ql,
+        inc_ql_path,
+        build_checkpoint_metadata(
+            algorithm="q_learning",
+            reward_id="R1",
+            experiment="A",
+            training_run_seed=123,
+            training_episodes_completed=1,
+            training_steps=10,
+            model_path=inc_ql_path,
+            training_complete=False,
+        ),
+    )
+    with pytest.raises(ValueError, match="training_complete=False"):
+        load_checkpoint(inc_ql_path, require_training_complete=True)
 
 
 # ---------------------------------------------------------------------------
@@ -547,7 +687,7 @@ def test_unseen_seed_inference_without_retraining_dqn_and_ppo(tmp_path: Path) ->
 def test_unseen_seed_inference_without_retraining_q_learning_and_live_manifests(
     tmp_path: Path,
 ) -> None:
-    """Verify Q-Learning (+ live test manifest when available) unseen-seed inference mutates no Q-table."""
+    """Verify Q-Learning unseen-seed inference enforces manifest/seed_role contract and mutates nothing."""
     ql_train_mod = pytest.importorskip("medialloc.training.train_q_learning")
     ql_eval_mod = pytest.importorskip("medialloc.evaluation.evaluate_q_learning")
     ql_agent_mod = pytest.importorskip("medialloc.agents.q_learning")
@@ -567,11 +707,19 @@ def test_unseen_seed_inference_without_retraining_q_learning_and_live_manifests(
     if use_live:
         val_scenarios = load_scenario_manifest(val_manifest)[:2]
         eval_scenarios = load_scenario_manifest(test_manifest)[:2]
+        eval_unseen_seeds = [int(sc["scenario_seed"]) for sc in eval_scenarios]
         eval_manifest: Path | None = test_manifest
         env_factory = None
     else:
-        val_scenarios = [100001, 100002]
-        eval_scenarios = [200001, 200002]
+        val_scenarios = [
+            {"seed": 100001, "B": 10, "rho": 0.9},
+            {"seed": 100002, "B": 10, "rho": 0.9},
+        ]
+        eval_scenarios = [
+            {"seed": 200001, "B": 10, "rho": 0.9},
+            {"seed": 200002, "B": 10, "rho": 0.9},
+        ]
+        eval_unseen_seeds = [200001, 200002]
         eval_manifest = None
         env_factory = _MockGymICUEnv
 
@@ -601,35 +749,40 @@ def test_unseen_seed_inference_without_retraining_q_learning_and_live_manifests(
     visits_before = loaded_before.state_visits.copy()
 
     train_seeds = set(collect_training_seeds_from_logs(tmp_path / "logs"))
-    unseen = {
-        int(s if isinstance(s, int) else s["scenario_seed"]) for s in eval_scenarios
-    }
-    assert train_seeds.isdisjoint(unseen)
+    assert train_seeds.isdisjoint(eval_unseen_seeds)
+
+    # Bare unseen_seeds without manifest_path or explicit scenarios must be rejected (M3 d3922b0).
+    with pytest.raises(ValueError, match="manifest_path"):
+        ql_eval_mod.evaluate_q_learning(ckpt_path, unseen_seeds=eval_unseen_seeds)
 
     eval_fb = ql_eval_mod.evaluate_q_learning(
         ckpt_path,
         env_factory=env_factory,
-        scenarios=eval_scenarios if use_live else None,
+        scenarios=None if use_live else eval_scenarios,
         manifest_path=eval_manifest,
-        unseen_seeds=None if use_live else eval_scenarios,
+        unseen_seeds=eval_unseen_seeds if use_live else None,
         use_fallback=True,
         require_training_complete=True,
         E_S_rounded_override=e_s_override,
+        seed_role="test",
     )
     assert eval_fb["num_scenarios"] == 2
+    assert eval_fb["inference_steps"] > 0
     assert eval_fb["use_fallback"] is True
 
     eval_nofb = ql_eval_mod.evaluate_q_learning(
         ckpt_path,
         env_factory=env_factory,
-        scenarios=eval_scenarios if use_live else None,
+        scenarios=None if use_live else eval_scenarios,
         manifest_path=eval_manifest,
-        unseen_seeds=None if use_live else eval_scenarios,
+        unseen_seeds=eval_unseen_seeds if use_live else None,
         use_fallback=False,
         require_training_complete=True,
         E_S_rounded_override=e_s_override,
+        seed_role="test",
     )
     assert eval_nofb["num_scenarios"] == 2
+    assert eval_nofb["inference_steps"] > 0
     assert eval_nofb["use_fallback"] is False
     assert eval_nofb["fallback_count"] == 0
 
@@ -637,3 +790,79 @@ def test_unseen_seed_inference_without_retraining_q_learning_and_live_manifests(
     assert isinstance(loaded_after, ql_agent_mod.QLearningAgent)
     assert np.array_equal(loaded_after.q_table, q_before)
     assert np.array_equal(loaded_after.state_visits, visits_before)
+
+
+def test_q_learning_epsilon_schedule_episode_decay_and_inference_immutability(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify Q-Learning epsilon decays once per completed training episode and stays frozen at inference."""
+    ql_agent_mod = pytest.importorskip("medialloc.agents.q_learning")
+    QLearningAgent = ql_agent_mod.QLearningAgent
+    QLearningConfig = ql_agent_mod.QLearningConfig
+
+    agent = QLearningAgent(
+        QLearningConfig(
+            alpha=0.1,
+            gamma=0.99,
+            epsilon_start=1.0,
+            epsilon_min=0.05,
+            epsilon_decay=0.995,
+            seed=42,
+        )
+    )
+    for k in (1, 2, 3):
+        eps = agent.decay_epsilon()
+        assert np.isclose(eps, 1.0 * (0.995 ** k), atol=1e-12)
+
+    ql_train_mod = pytest.importorskip("medialloc.training.train_q_learning")
+    ql_eval_mod = pytest.importorskip("medialloc.evaluation.evaluate_q_learning")
+
+    decay_calls: list[float] = []
+    orig_decay = QLearningAgent.decay_epsilon
+
+    def _tracked_decay(self: Any) -> float:
+        val = orig_decay(self)
+        decay_calls.append(val)
+        return val
+
+    monkeypatch.setattr(QLearningAgent, "decay_epsilon", _tracked_decay)
+
+    train_res = ql_train_mod.train_q_learning(
+        ql_train_mod.QLearningTrainConfig(
+            experiment="A",
+            reward_id="R1",
+            training_run_seed=42,
+            num_episodes=3,
+            eval_freq_episodes=3,
+            output_dir=str(tmp_path / "models"),
+            log_dir=str(tmp_path / "logs"),
+            allow_unfrozen=True,
+            smoke_test=True,
+        ),
+        q_learning_cfg=QLearningConfig(
+            alpha=0.1,
+            gamma=0.99,
+            epsilon_start=1.0,
+            epsilon_min=0.05,
+            epsilon_decay=0.995,
+            seed=42,
+        ),
+        env_factory=_MockGymICUEnv,
+        validation_scenarios=[{"seed": 100001, "B": 10, "rho": 0.9}],
+    )
+
+    assert len(decay_calls) == 3
+    for idx, val in enumerate(decay_calls, start=1):
+        assert np.isclose(val, 1.0 * (0.995 ** idx), atol=1e-12)
+
+    eps_before = QLearningAgent.load(train_res["final_checkpoint_path"]).epsilon
+    ql_eval_mod.evaluate_q_learning(
+        train_res["final_checkpoint_path"],
+        env_factory=_MockGymICUEnv,
+        scenarios=[{"seed": 200001, "B": 10, "rho": 0.9}],
+        require_training_complete=True,
+        seed_role="test",
+    )
+    assert len(decay_calls) == 3
+    eps_after = QLearningAgent.load(train_res["final_checkpoint_path"]).epsilon
+    assert np.isclose(eps_after, eps_before, atol=1e-12)
