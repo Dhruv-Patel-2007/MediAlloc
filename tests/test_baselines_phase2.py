@@ -14,15 +14,19 @@ Validates:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 import numpy as np
 import pytest
 
+from medialloc.config_loader import load_environment_config
 from medialloc.baselines.fcfs import FCFSPolicy, fcfs_select_action
-from medialloc.baselines.greedy import (
+from medialloc.baselines.severity_greedy import (
     SeverityWeightedGreedyPolicy,
+    compute_class_hazard,
+    compute_severity_greedy_score,
     greedy_select_action,
+    severity_greedy_select_action,
 )
 from medialloc.baselines.reservation import (
     ReservationPolicy,
@@ -45,7 +49,7 @@ class MockPatient:
 
 
 class MockEnvironment:
-    """Mock environment exposing queues and bed counts matching ICUEnvironment."""
+    """Mock environment exposing queues, bed counts, and optional env_config."""
 
     def __init__(
         self,
@@ -53,11 +57,14 @@ class MockEnvironment:
         free_beds: int = 10,
         B: int = 10,
         current_hour: int = 0,
+        env_config: Any = None,
     ) -> None:
         self.queues = queues or {"critical": [], "urgent": [], "standard": []}
         self.free_beds = free_beds
         self.B = B
         self.current_hour = current_hour
+        if env_config is not None:
+            self.env_config = env_config
 
 
 # ==============================================================================
@@ -162,79 +169,279 @@ class TestFCFSBaseline:
 
 
 # ==============================================================================
-# 2. Severity-Weighted Greedy Baseline Tests (8 tests)
+# 2. Severity-Weighted Greedy Baseline Tests (README §8.1.4)
 # ==============================================================================
 
 
 class TestGreedyBaseline:
-    """Unit tests for SeverityWeightedGreedyPolicy and greedy_select_action."""
+    """Unit tests for SeverityWeightedGreedyPolicy, greedy_select_action, and severity_greedy_select_action."""
+
+    # --- A. Hazard Calculation ---
+
+    def test_greedy_hazard_probability_for_all_three_classes(self):
+        """Verify p_k(w) = min(1, p0_k * (1 + w / T_haz_k)) across Critical, Urgent, and Standard."""
+        cfg = load_environment_config()
+
+        # w = 0 -> baseline p0_k
+        assert compute_class_hazard(0, 0.0, cfg) == pytest.approx(0.020, abs=1e-12)
+        assert compute_class_hazard(1, 0.0, cfg) == pytest.approx(0.010, abs=1e-12)
+        assert compute_class_hazard(2, 0.0, cfg) == pytest.approx(0.005, abs=1e-12)
+
+        # w = T_haz_k (12, 24, 48) -> 2 * p0_k
+        assert compute_class_hazard(0, 12.0, cfg) == pytest.approx(0.040, abs=1e-12)
+        assert compute_class_hazard(1, 24.0, cfg) == pytest.approx(0.020, abs=1e-12)
+        assert compute_class_hazard(2, 48.0, cfg) == pytest.approx(0.010, abs=1e-12)
+
+        # Arbitrary waits
+        assert compute_class_hazard(0, 6.0, cfg) == pytest.approx(0.030, abs=1e-12)
+        assert compute_class_hazard(1, 12.0, cfg) == pytest.approx(0.015, abs=1e-12)
+        assert compute_class_hazard(2, 96.0, cfg) == pytest.approx(0.015, abs=1e-12)
+
+    def test_greedy_hazard_capped_at_one(self):
+        """Verify p_k(w) never exceeds 1.0 across all classes at extreme wait times."""
+        cfg = load_environment_config()
+        assert compute_class_hazard(0, 588.0, cfg) == pytest.approx(1.0, abs=1e-12)
+        assert compute_class_hazard(0, 10_000.0, cfg) == 1.0
+        assert compute_class_hazard(1, 5_000.0, cfg) == 1.0
+        assert compute_class_hazard(2, 20_000.0, cfg) == 1.0
+
+    def test_greedy_uses_configured_p0_k_and_T_haz_k(self):
+        """Verify calibrated/custom runtime p0_k and T_haz_k are used rather than hardcoded values."""
+        base_cfg = load_environment_config()
+        custom_cfg = replace(
+            base_cfg,
+            p0_k={"critical": 0.010, "urgent": 0.040, "standard": 0.080},
+            T_haz_k={"critical": 20.0, "urgent": 10.0, "standard": 8.0},
+        )
+        assert compute_class_hazard(0, 20.0, custom_cfg) == pytest.approx(0.020, abs=1e-12)
+        assert compute_class_hazard(1, 10.0, custom_cfg) == pytest.approx(0.080, abs=1e-12)
+        assert compute_class_hazard(2, 8.0, custom_cfg) == pytest.approx(0.160, abs=1e-12)
+
+        # Standard scores highest only under custom_cfg (would not under default repo hazards)
+        mask = np.array([True, True, True, True])
+        assert (
+            severity_greedy_select_action(
+                np.zeros(13, dtype=np.float32),
+                mask,
+                info={"raw_max_wait_hours": {0: 0.0, 1: 0.0, 2: 8.0}},
+                env_config=custom_cfg,
+            )
+            == 2
+        )
+
+    # --- B. Score Calculation ---
+
+    def test_greedy_score_exact_formula_and_class_stays(self):
+        """Verify score_k = omega_k * p_k(w) / mu_k uses exact mu_k=(72, 48, 24) per class."""
+        cfg = load_environment_config()
+
+        # Critical: omega=3, p(6)=0.030, E[S]=72.0 -> 3 * 0.030 / 72.0 = 0.00125
+        assert compute_severity_greedy_score(0, 6.0, cfg) == pytest.approx(
+            3.0 * 0.030 / 72.0, abs=1e-12
+        )
+        # Urgent: omega=2, p(12)=0.015, E[S]=48.0 -> 2 * 0.015 / 48.0 = 0.000625
+        assert compute_severity_greedy_score(1, 12.0, cfg) == pytest.approx(
+            2.0 * 0.015 / 48.0, abs=1e-12
+        )
+        # Standard: omega=1, p(48)=0.010, E[S]=24.0 -> 1 * 0.010 / 24.0 = 1/2400
+        assert compute_severity_greedy_score(2, 48.0, cfg) == pytest.approx(
+            1.0 * 0.010 / 24.0, abs=1e-12
+        )
+
+    def test_greedy_does_not_use_e_s_rounded(self):
+        """Confirm score_k and selection are completely invariant to env_config.E_S_rounded."""
+        base_cfg = load_environment_config()
+        cfg_small_es = replace(base_cfg, E_S_rounded=5.0)
+        cfg_large_es = replace(base_cfg, E_S_rounded=500.0)
+        cfg_none_es = replace(base_cfg, E_S_rounded=None)
+
+        for cls_idx, wait_h in [(0, 6.0), (1, 12.0), (2, 48.0)]:
+            s_base = compute_severity_greedy_score(cls_idx, wait_h, base_cfg)
+            assert compute_severity_greedy_score(cls_idx, wait_h, cfg_small_es) == s_base
+            assert compute_severity_greedy_score(cls_idx, wait_h, cfg_large_es) == s_base
+            assert compute_severity_greedy_score(cls_idx, wait_h, cfg_none_es) == s_base
+
+        mask = np.array([True, True, True, True])
+        info = {"raw_max_wait_hours": {0: 6.0, 1: 12.0, 2: 48.0}}
+        obs = np.zeros(13, dtype=np.float32)
+        for cfg in (base_cfg, cfg_small_es, cfg_large_es, cfg_none_es):
+            assert severity_greedy_select_action(obs, mask, info=info, env_config=cfg) == 0
+
+    # --- C. Action Selection ---
+
+    def test_greedy_selects_highest_calculated_score(self):
+        """Select class maximizing omega_k * p_k(w_max,k) / E[S_k], including Urgent/Standard wins."""
+        cfg = load_environment_config()
+
+        # Critical w=0 (0.0008333) vs Urgent w=36 (p=0.025 -> 2*0.025/48 = 0.0010417) -> Urgent (1)
+        mask_cu = np.array([True, True, False, True])
+        assert (
+            greedy_select_action(
+                mask_cu, raw_max_wait_hours={0: 0.0, 1: 36.0}, env_config=cfg
+            )
+            == 1
+        )
+
+        # Standard w=192 (p=0.025 -> 1*0.025/24 = 0.0010417) vs Critical w=0 (0.0008333) -> Standard (2)
+        mask_cs = np.array([True, False, True, True])
+        assert (
+            greedy_select_action(
+                mask_cs, raw_max_wait_hours={0: 0.0, 2: 192.0}, env_config=cfg
+            )
+            == 2
+        )
+
+    def test_greedy_diverges_from_obsolete_omega_times_wait_formula(self):
+        """
+        Verify cases where README §8.1.4 chooses differently from obsolete omega_k * w_k:
+          Case 1 (C vs U): w_C=0, w_U=12
+            - Obsolete omega*w: C=0.0 < U=24.0 -> Urgent (1)
+            - README §8.1.4:    C=3*0.020/72=0.0008333 > U=2*0.015/48=0.000625 -> Critical (0)
+          Case 2 (U vs S): w_U=12, w_S=48
+            - Obsolete omega*w: U=24.0 < S=48.0 -> Standard (2)
+            - README §8.1.4:    U=2*0.015/48=0.000625 > S=1*0.010/24=0.0004167 -> Urgent (1)
+        """
+        cfg = load_environment_config()
+        obs = np.zeros(13, dtype=np.float32)
+
+        act_cu = severity_greedy_select_action(
+            obs,
+            np.array([True, True, False, True]),
+            info={"raw_max_wait_hours": {0: 0.0, 1: 12.0}},
+            env_config=cfg,
+        )
+        assert act_cu == 0
+
+        act_us = severity_greedy_select_action(
+            obs,
+            np.array([False, True, True, True]),
+            info={"raw_max_wait_hours": {1: 12.0, 2: 48.0}},
+            env_config=cfg,
+        )
+        assert act_us == 1
+
+    # --- D. Tie-Breaking & Determinism ---
+
+    def test_greedy_tie_break_critical_over_urgent(self):
+        """
+        Exact tie selects Critical (0) over Urgent (1):
+        w_C=0 -> 3*0.020/72 = 1/1200; w_U=24 -> 2*0.020/48 = 1/1200 -> Critical (0).
+        Also checks capped-hazard tie: w_C=588, w_U=2376 -> 3/72 == 2/48 -> Critical (0).
+        """
+        cfg = load_environment_config()
+        mask = np.array([True, True, False, True])
+
+        assert (
+            greedy_select_action(mask, raw_max_wait_hours={0: 0.0, 1: 24.0}, env_config=cfg)
+            == 0
+        )
+        assert (
+            greedy_select_action(
+                mask, raw_max_wait_hours={0: 588.0, 1: 2376.0}, env_config=cfg
+            )
+            == 0
+        )
+
+    def test_greedy_tie_break_urgent_over_standard_and_repeatability(self):
+        """
+        Exact tie selects Urgent (1) over Standard (2):
+        w_U=24 -> 2*0.020/48 = 1/1200; w_S=144 -> 1*0.020/24 = 1/1200 -> Urgent (1).
+        Repeated calls produce identical decisions.
+        """
+        cfg = load_environment_config()
+        mask = np.array([False, True, True, True])
+        obs = np.zeros(13, dtype=np.float32)
+        info = {"raw_max_wait_hours": {1: 24.0, 2: 144.0}}
+        policy = SeverityWeightedGreedyPolicy(env_config=cfg)
+
+        decisions = [
+            severity_greedy_select_action(obs, mask, info=info, env_config=cfg)
+            for _ in range(5)
+        ]
+        policy_decisions = [policy.select_action(obs, mask, info=info) for _ in range(5)]
+        assert decisions == [1] * 5
+        assert policy_decisions == [1] * 5
+
+    # --- E. Interface & Fallbacks ---
 
     def test_greedy_empty_queues_returns_wait(self):
         """When no admission actions are valid, Greedy must return WAIT (Action 3)."""
         mask = np.array([False, False, False, True])
         assert greedy_select_action(mask) == 3
+        assert severity_greedy_select_action(np.zeros(13, dtype=np.float32), mask) == 3
 
-    def test_greedy_raw_wait_score_calculation(self):
-        """Verifies score[k] = omega[k] * raw_wait[k] using unclipped waiting hours."""
-        mask = np.array([True, False, False, True])  # Critical only
-        # Critical raw wait = 30 hours (far exceeding any 3.0 ratio clip)
-        raw_waits = {0: 30.0}
-        assert greedy_select_action(mask, raw_max_wait_hours=raw_waits) == 0
-
-    def test_greedy_class_priority_weighting(self):
+    def test_greedy_info_raw_max_wait_and_queue_heads_and_env_fallback(self):
         """
-        Critical weight (3.0) allows Critical to overcome a longer Standard wait (1.0):
-        Critical: w=4 => score = 3 * 4 = 12.0
-        Standard: w=10 => score = 1 * 10 = 10.0 => Critical wins.
+        Verify all three raw wait sources work strictly (ignoring saturated obs[5..7]):
+          1. info['raw_max_wait_hours']
+          2. info['queue_heads']
+          3. env.queues fallback (reading env.env_config when attached)
         """
-        mask = np.array([True, False, True, True])
-        raw_waits = {0: 4.0, 2: 10.0}
-        assert greedy_select_action(mask, raw_max_wait_hours=raw_waits) == 0
-
-    def test_greedy_urgent_dominance(self):
-        """
-        Urgent weight (2.0) with sufficient wait beats Critical (3.0):
-        Critical: w=4 => score = 3 * 4 = 12.0
-        Urgent:   w=7 => score = 2 * 7 = 14.0 => Urgent wins.
-        """
+        obs_saturated = np.full(13, 3.0, dtype=np.float32)
         mask = np.array([True, True, False, True])
-        raw_waits = {0: 4.0, 1: 7.0}
-        assert greedy_select_action(mask, raw_max_wait_hours=raw_waits) == 1
 
-    def test_greedy_tie_break_class_priority(self):
-        """
-        Equal scores tie-break by class priority:
-        Critical: w=2 => score = 3 * 2 = 6.0
-        Urgent:   w=3 => score = 2 * 3 = 6.0 => Critical (0) wins.
-        """
-        mask = np.array([True, True, False, True])
-        raw_waits = {0: 2.0, 1: 3.0}
-        assert greedy_select_action(mask, raw_max_wait_hours=raw_waits) == 0
+        # 1. info['raw_max_wait_hours']: Urgent w=36 beats Critical w=0
+        assert (
+            severity_greedy_select_action(
+                obs_saturated,
+                mask,
+                info={"raw_max_wait_hours": {0: 0.0, 1: 36.0}},
+            )
+            == 1
+        )
 
-    def test_greedy_fifo_head_used_as_max_wait(self):
-        """Verifies queue head waiting time in env.queues is inspected as raw max wait."""
-        mask = np.array([True, True, False, True])
+        # 2. info['queue_heads']: Urgent waiting_age=36 beats Critical waiting_age=0
+        assert (
+            severity_greedy_select_action(
+                obs_saturated,
+                mask,
+                info={
+                    "queue_heads": {
+                        0: {"patient_id": 1, "waiting_age": 0, "arrival_hour": 50},
+                        1: {"patient_id": 2, "waiting_age": 36, "arrival_hour": 14},
+                    }
+                },
+            )
+            == 1
+        )
+
+        # 3. env.queues fallback + runtime env.env_config inspection
+        custom_cfg = replace(
+            load_environment_config(),
+            p0_k={"critical": 0.010, "urgent": 0.050, "standard": 0.005},
+        )
         mock_env = MockEnvironment(
             queues={
-                "critical": [MockPatient(1, 0, 0, 5)],  # Critical wait = 5 => score = 15.0
-                "urgent": [MockPatient(2, 1, 0, 6)],    # Urgent wait = 6 => score = 12.0
+                "critical": [MockPatient(1, 0, 0, 5)],
+                "urgent": [MockPatient(2, 1, 0, 10)],
                 "standard": [],
-            }
+            },
+            env_config=custom_cfg,
         )
-        assert greedy_select_action(mask, env=mock_env) == 0
+        assert severity_greedy_select_action(obs_saturated, mask, env=mock_env) == 1
+        assert greedy_select_action(mask, env=mock_env) == 1
+        assert SeverityWeightedGreedyPolicy(env=mock_env).select_action(obs_saturated, mask) == 1
 
     def test_greedy_missing_data_raises_value_error(self):
-        """When multiple queues are eligible without raw wait data, raises ValueError."""
+        """When multiple queues are eligible without raw wait data, raises clear ValueError."""
         mask = np.array([True, True, False, True])
+        obs = np.full(13, 3.0, dtype=np.float32)  # must NOT read obs[5..7]
         with pytest.raises(ValueError, match="requires raw max wait times"):
             greedy_select_action(mask, raw_max_wait_hours=None, env=None)
+        with pytest.raises(ValueError, match="requires raw max wait times"):
+            severity_greedy_select_action(obs, mask, info=None, env=None)
 
     def test_greedy_invalid_mask_raises(self):
         """Invalid mask shape or False WAIT action raises ValueError."""
+        obs = np.zeros(13, dtype=np.float32)
         with pytest.raises(ValueError, match="shape"):
             greedy_select_action(np.array([True]))
         with pytest.raises(ValueError, match="WAIT"):
             greedy_select_action(np.array([True, False, False, False]))
+        with pytest.raises(ValueError, match="shape"):
+            severity_greedy_select_action(obs, np.array([True]))
+        with pytest.raises(ValueError, match="WAIT"):
+            severity_greedy_select_action(obs, np.array([True, False, False, False]))
 
 
 # ==============================================================================
@@ -403,6 +610,7 @@ class TestBaselineAPIParity:
             "fcfs_select_action",
             "SeverityWeightedGreedyPolicy",
             "greedy_select_action",
+            "severity_greedy_select_action",
             "ReservationPolicy",
             "reservation_select_action",
         ]
@@ -420,20 +628,32 @@ class TestBaselineAPIParity:
         from medialloc.baselines.severity_greedy import (
             SeverityWeightedGreedyPolicy as CanonicalGreedyPolicy,
             greedy_select_action as canonical_greedy_select,
+            severity_greedy_select_action as canonical_compat_select,
         )
         from medialloc.baselines.greedy import (
             SeverityWeightedGreedyPolicy as ShimGreedyPolicy,
             greedy_select_action as shim_greedy_select,
+            severity_greedy_select_action as shim_compat_select,
         )
 
         assert CanonicalGreedyPolicy is SeverityWeightedGreedyPolicy
         assert CanonicalGreedyPolicy is ShimGreedyPolicy
         assert canonical_greedy_select is greedy_select_action
         assert canonical_greedy_select is shim_greedy_select
+        assert canonical_compat_select is severity_greedy_select_action
+        assert canonical_compat_select is shim_compat_select
 
         mask = np.array([True, False, True, True])
         raw_waits = {0: 4.0, 2: 10.0}
         assert canonical_greedy_select(mask, raw_max_wait_hours=raw_waits) == 0
+        assert (
+            canonical_compat_select(
+                np.zeros(13, dtype=np.float32),
+                mask,
+                info={"raw_max_wait_hours": raw_waits},
+            )
+            == 0
+        )
         assert CanonicalGreedyPolicy().select_action(
             np.zeros(13, dtype=np.float32), mask, info={"raw_max_wait_hours": raw_waits}
         ) == 0

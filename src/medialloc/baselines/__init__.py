@@ -22,6 +22,7 @@ from medialloc.baselines.fcfs import (
 from medialloc.baselines.severity_greedy import (
     SeverityWeightedGreedyPolicy,
     greedy_select_action,
+    severity_greedy_select_action,
 )
 from medialloc.baselines.reservation import (
     ReservationPolicy,
@@ -36,6 +37,7 @@ __all__ = [
     "fcfs_select_action",
     "SeverityWeightedGreedyPolicy",
     "greedy_select_action",
+    "severity_greedy_select_action",
     "ReservationPolicy",
     "reservation_select_action",
 ]

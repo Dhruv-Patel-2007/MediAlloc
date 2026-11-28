@@ -395,3 +395,31 @@ To avoid premature freeze claims, Member 2 will coordinate integration tests for
   2. Valid-action-only exploration and greedy selection, `WAIT`-only states, `gamma = 0.99`, `terminated=True` (no bootstrap) vs. `terminated=False, truncated=True` (masked bootstrap), and seed reproducibility.
   3. Fixed Priority fallback for `state_visits[s] < 5`, no-fallback ablation (`use_fallback=False`), and zero Q-table / visit-count mutation during inference.
   4. `.npz` + `metadata.json` save/load round-trip, SLA-guarded validation-only checkpoint selection (`margin=5.0` and `no_feasible_checkpoint` behavior), and unseen-seed inference without retraining.
+
+---
+
+# Part IV — Member 2 Cross-Member Interface Request to Member 5
+**Initiated by:** Member 2 (Testing, Baselines & Calibration Lead)
+**Target:** Member 5 (`src/medialloc/evaluation/evaluate_all.py`)
+**Specification:** MediAlloc v3.3.2 Section 8.1.4 & Member 1 `info` Dictionary Contract
+
+---
+
+### Request M2-M5-1: Pass `info` and `env` to `severity_greedy_select_action` in Scenario Evaluation
+- **Target File:** `src/medialloc/evaluation/evaluate_all.py` (`resolve_policy_action_fn` and `evaluate_policy_on_scenarios`)
+- **Context:**
+  - M5's `resolve_policy_action_fn` imports `severity_greedy_select_action` from `medialloc.baselines.severity_greedy` (which M2 now explicitly provides and exports from `medialloc.baselines.severity_greedy`, `medialloc.baselines.greedy`, and `medialloc.baselines`).
+  - However, M5's current `resolve_policy_action_fn` wraps `severity_greedy` as `(lambda obs, mask, b: severity_greedy_select_action(obs, mask))` without forwarding `info` or `env`, and `evaluate_policy_on_scenarios` invokes `action_fn(obs, mask, b_cap)` without `info` or `env`.
+  - Per README Section 8.1.4 and Request 1.2, `severity_greedy_select_action` must never infer waiting ages from saturated normalized observation features `obs[5..7]`; instead it requires raw unclipped wait times via `info["raw_max_wait_hours"]`, `info["queue_heads"]`, or `env.queues`, and uses runtime `env_config` parameters (`p0_k`, `T_haz_k`, `class_weights`, `mu_k`). Calling it without `info` or `env` raises `ValueError` whenever two or more classes are eligible.
+- **Required Change in Member 5 (`evaluate_all.py`):**
+  Update the `action_fn` contract and `evaluate_policy_on_scenarios` loop so Severity-Weighted Greedy receives the current `info` dictionary and `env` instance (or calibrated `env_config`):
+  ```python
+  severity_greedy_select_action(
+      obs,
+      mask,
+      info=info,
+      env=env,
+  )
+  ```
+- **Compatibility Guarantee from Member 2:**
+  Member 2 exposes `severity_greedy_select_action(obs, action_mask, info=None, env=None, env_config=None)` accepting both keyword (`info=info, env=env`) and positional invocation cleanly.
