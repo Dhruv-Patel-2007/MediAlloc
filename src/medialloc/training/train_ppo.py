@@ -406,7 +406,23 @@ def main() -> None:
     parser.add_argument("--tb-log", default=None, help="Optional TensorBoard log directory.")
     parser.add_argument("--e-s-rounded-override", type=float, default=None, help="Smoke-test only E[S_rounded] override.")
     parser.add_argument("--allow-unfrozen", action="store_true")
+    parser.add_argument("--smoke-test", action="store_true", help="Allow running while configs/experiments.yaml contains null TODO stubs.")
+    parser.add_argument("--experiments-config", default="configs/experiments.yaml")
     args = parser.parse_args()
+
+    if Path(args.experiments_config).exists() and not args.smoke_test:
+        from medialloc.training.run_wave import (
+            _validate_resolved_wave_config,
+            load_experiments_config,
+        )
+
+        exp_cfg = load_experiments_config(args.experiments_config)
+        _validate_resolved_wave_config(
+            exp_cfg,
+            wave=1,
+            algorithms=["ppo"],
+            config_path=args.experiments_config,
+        )
 
     result = train_ppo(
         PPOTrainConfig(

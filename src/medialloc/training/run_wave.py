@@ -26,7 +26,7 @@ from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
 from medialloc.training.train_ppo import PPOTrainConfig, train_ppo
 
 AlgorithmName = Literal["q_learning", "dqn", "ppo"]
-DEFAULT_SEEDS: tuple[int, ...] = (123, 456, 789)
+DEFAULT_SEEDS: tuple[int, ...] = (42, 123, 7)
 
 
 def load_experiments_config(config_path: str | Path | None) -> dict[str, Any]:
@@ -48,10 +48,11 @@ def benchmark_throughput(
     env_steps: int = 1_000,
     dqn_steps: int = 500,
     ppo_steps: int = 512,
+    ql_steps: int = 500,
     seed: int = 123,
     E_S_rounded_override: float | None = None,
 ) -> dict[str, Any]:
-    """Benchmark raw environment, DQN, and MaskablePPO throughput (steps/sec)."""
+    """Benchmark raw environment, DQN, MaskablePPO, and (when present) Q-Learning throughput."""
     factory = resolve_env_factory(
         env_factory,
         reward_id=reward_id,
@@ -116,13 +117,109 @@ def benchmark_throughput(
     env_sps = env_steps / env_elapsed
     dqn_sps = dqn_steps / dqn_elapsed
     ppo_sps = ppo_steps / ppo_elapsed
-    return {
+    report: dict[str, Any] = {
         "env_steps_per_sec": round(env_sps, 2),
         "dqn_steps_per_sec": round(dqn_sps, 2),
         "ppo_steps_per_sec": round(ppo_sps, 2),
         "est_minutes_per_600k_dqn_steps": round(600_000.0 / dqn_sps / 60.0, 2),
         "est_minutes_per_600k_ppo_steps": round(600_000.0 / ppo_sps / 60.0, 2),
     }
+
+    # 4. Optional Tabular Q-Learning benchmark when Member 3's module is present
+    try:
+        from medialloc.agents.q_learning import QLearningAgent, QLearningConfig
+    except ImportError:
+        QLearningAgent = None  # type: ignore[assignment]
+        QLearningConfig = None  # type: ignore[assignment]
+
+    if QLearningAgent is not None and QLearningConfig is not None and ql_steps > 0:
+        ql_env = factory()
+        try:
+            ql = QLearningAgent(QLearningConfig.provisional_smoke_defaults(seed=seed))
+            obs, info = reset_with_optional_options(
+                ql_env, seed=seed, options={"reward_id": reward_id}
+            )
+            raw_b = getattr(getattr(ql_env, "unwrapped", ql_env), "B", 10)
+            b_cap = int(raw_b) if raw_b is not None else 10
+            t0 = time.perf_counter()
+            for step_idx in range(ql_steps):
+                mask = resolve_action_mask(ql_env, info=info)
+                action = ql.select_action(obs, mask, bed_capacity=b_cap, deterministic=False)
+                next_obs, reward, terminated, truncated, next_info = ql_env.step(action)
+                next_mask = resolve_action_mask(ql_env, info=next_info)
+                ql.update(
+                    obs,
+                    action,
+                    float(reward),
+                    next_obs,
+                    bool(terminated),
+                    next_mask,
+                    bed_capacity=b_cap,
+                )
+                if terminated or truncated:
+                    ql.decay_epsilon()
+                    obs, info = reset_with_optional_options(
+                        ql_env, seed=seed + step_idx + 1, options={"reward_id": reward_id}
+                    )
+                    raw_b = getattr(getattr(ql_env, "unwrapped", ql_env), "B", 10)
+                    b_cap = int(raw_b) if raw_b is not None else 10
+                else:
+                    obs, info = next_obs, next_info
+            ql_elapsed = max(1e-9, time.perf_counter() - t0)
+            ql_sps = ql_steps / ql_elapsed
+            report["q_learning_steps_per_sec"] = round(ql_sps, 2)
+            report["est_minutes_per_600k_q_learning_steps"] = round(
+                600_000.0 / ql_sps / 60.0, 2
+            )
+        finally:
+            ql_env.close()
+
+    return report
+
+
+def _merge_experiments_config(
+    base: dict[str, Any], override: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Deep-merge algorithm sub-sections so partial overrides preserve sibling YAML fields."""
+    merged = dict(base)
+    if not override:
+        return merged
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = {**merged[key], **value}
+        else:
+            merged[key] = value
+    return merged
+
+
+def _validate_resolved_wave_config(
+    cfg: dict[str, Any],
+    *,
+    wave: int,
+    algorithms: Iterable[AlgorithmName],
+    config_path: str | Path,
+) -> None:
+    """Reject unfilled `null` budget/hyperparameter stubs in an active YAML file when not smoke-testing."""
+    wave_budget = cfg.get(f"episode_budget_wave{wave}")
+    for algo in algorithms:
+        section = dict(cfg.get(algo) or {})
+        budget_override = (
+            section.get("total_timesteps")
+            if algo == "ppo"
+            else section.get("num_episodes")
+        )
+        if wave_budget is None and budget_override is None:
+            raise ValueError(
+                f"Missing episode budget for `{algo}` in `{config_path}`: "
+                f"`episode_budget_wave{wave}` is null and no explicit budget override was provided. "
+                "Populate `configs/experiments.yaml` after throughput benchmarking or pass `smoke_test=True`."
+            )
+        null_keys = sorted(k for k, v in section.items() if v is None)
+        if null_keys:
+            raise ValueError(
+                f"Unfilled null hyperparameters for `{algo}` in `{config_path}`: {null_keys}. "
+                "Populate `configs/experiments.yaml` before full-scale Wave runs or pass `smoke_test=True`."
+            )
 
 
 def _clean_yaml_algo_section(
@@ -329,10 +426,11 @@ def run_wave(
         allow_unfrozen=allow_unfrozen,
     )
 
-    cfg = {**load_experiments_config(config_path), **(config_override or {})}
+    cfg = _merge_experiments_config(load_experiments_config(config_path), config_override)
     yaml_seeds = cfg.get(f"wave{wave}_training_run_seeds") or cfg.get("seeds") or DEFAULT_SEEDS
     run_seeds = [int(s) for s in (seeds or yaml_seeds)]
     exp_cfg_path = config_path if config_path is not None else "configs/experiments.yaml"
+    yaml_active = config_path is not None and Path(config_path).exists()
     results: list[dict[str, Any]] = []
 
     if wave == 1:
@@ -342,6 +440,13 @@ def run_wave(
             wave_algos = ["q_learning", "dqn", "ppo"]
         else:
             wave_algos = ["dqn", "ppo"]
+        if yaml_active and not smoke_test:
+            _validate_resolved_wave_config(
+                cfg,
+                wave=wave,
+                algorithms=wave_algos,
+                config_path=exp_cfg_path,
+            )
         for algo in wave_algos:
             for seed in run_seeds:
                 results.append(
@@ -371,6 +476,13 @@ def run_wave(
         return results
 
     if wave == 2:
+        if yaml_active and not smoke_test:
+            _validate_resolved_wave_config(
+                cfg,
+                wave=wave,
+                algorithms=[selected_algorithm],
+                config_path=exp_cfg_path,
+            )
         for reward_id in ("R2", "R3"):
             for seed in run_seeds:
                 results.append(
@@ -400,6 +512,13 @@ def run_wave(
         return results
 
     if wave == 3:
+        if yaml_active and not smoke_test:
+            _validate_resolved_wave_config(
+                cfg,
+                wave=wave,
+                algorithms=[selected_algorithm],
+                config_path=exp_cfg_path,
+            )
         for seed in run_seeds:
             results.append(
                 _train_single_run(
@@ -433,7 +552,11 @@ def run_wave(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run MediAlloc Wave 1-3 RL training or throughput benchmark.")
     parser.add_argument("--wave", type=int, choices=[1, 2, 3])
-    parser.add_argument("--benchmark", action="store_true", help="Benchmark env, DQN, and PPO steps/sec.")
+    parser.add_argument(
+        "--benchmark",
+        action="store_true",
+        help="Benchmark env, DQN, PPO, and (when present) Q-Learning steps/sec.",
+    )
     parser.add_argument("--benchmark-steps", type=int, default=1_000)
     parser.add_argument("--config", default="configs/experiments.yaml")
     parser.add_argument("--algorithms", nargs="+", choices=["q_learning", "dqn", "ppo"])
@@ -449,7 +572,7 @@ def main() -> None:
     parser.add_argument("--tb-log", default=None, help="Optional TensorBoard log directory.")
     parser.add_argument("--e-s-rounded-override", type=float, default=None, help="Smoke-test only E[S_rounded] override.")
     parser.add_argument("--allow-unfrozen", action="store_true")
-    parser.add_argument("--smoke-test", action="store_true", help="Enable bounded Q-Learning smoke defaults.")
+    parser.add_argument("--smoke-test", action="store_true", help="Enable smoke-test mode / provisional defaults.")
     args = parser.parse_args()
 
     if args.benchmark:
@@ -457,6 +580,7 @@ def main() -> None:
             env_steps=args.benchmark_steps,
             dqn_steps=min(args.benchmark_steps, 500),
             ppo_steps=min(args.benchmark_steps, 512),
+            ql_steps=min(args.benchmark_steps, 500),
             E_S_rounded_override=args.e_s_rounded_override,
         )
         print(json.dumps(bench, indent=2))

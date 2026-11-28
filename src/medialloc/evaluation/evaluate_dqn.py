@@ -33,6 +33,20 @@ def evaluate_dqn(
     output_json: str | Path | None = None,
 ) -> dict[str, Any]:
     """Load a DQN checkpoint and run zero-retraining deterministic evaluation."""
+    if (
+        env_factory is None
+        and scenarios is None
+        and manifest_path is None
+        and unseen_seeds is not None
+    ):
+        raise ValueError(
+            "Direct `unseen_seeds` evaluation without `manifest_path` is incompatible "
+            "with live ICUEnvironment's seed_role contract (without a manifest, "
+            "ICUEnvironment defaults to seed_role='training' and rejects evaluation/test "
+            "seeds outside [0, 99999]). Provide `manifest_path` (e.g., "
+            "'data/scenario_manifests/test_manifest.json') or explicit `scenarios`."
+        )
+
     agent, metadata = load_checkpoint(
         checkpoint_path,
         device=device,
@@ -42,6 +56,11 @@ def evaluate_dqn(
         raise TypeError(f"Expected DQNAgent checkpoint, got {type(agent).__name__}.")
 
     scenario_list = resolve_eval_scenarios(scenarios, manifest_path, unseen_seeds)
+    effective_seed_role = (
+        seed_role
+        if seed_role is not None
+        else ("evaluation" if manifest_path is not None else None)
+    )
 
     factory = resolve_env_factory(
         env_factory,
@@ -54,7 +73,7 @@ def evaluate_dqn(
         scenarios=scenario_list,
         reward_id=metadata.reward_id,
         manifest_path=manifest_path,
-        seed_role=seed_role,
+        seed_role=effective_seed_role,
     )
     summary["algorithm"] = "dqn"
     summary["reward_id"] = metadata.reward_id

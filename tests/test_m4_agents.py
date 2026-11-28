@@ -838,15 +838,42 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
             require_training_complete=True,
         )
         assert dqn_eval["num_scenarios"] == 2
+        assert dqn_eval["bed_utilization_available"] is True
+        assert 0.0 <= float(dqn_eval["pooled_bed_utilization_pct"]) <= 100.0
         assert ppo_eval["num_scenarios"] == 2
+        assert ppo_eval["bed_utilization_available"] is True
+        assert 0.0 <= float(ppo_eval["pooled_bed_utilization_pct"]) <= 100.0
         assert ppo_eval["max_invalid_action_prob"] == 0.0
+
+        # Also verify --manifest + --seeds subset evaluation and strict null YAML guard against live configs.
+        first_test_seed = int(load_scenario_manifest(test_manifest)[0]["scenario_seed"])
+        ppo_sub_eval = evaluate_ppo(
+            ppo_res["best_model_path"],
+            manifest_path=test_manifest,
+            unseen_seeds=[first_test_seed],
+            E_S_rounded_override=e_s_override,
+            require_training_complete=True,
+        )
+        assert ppo_sub_eval["num_scenarios"] == 1
+        assert ppo_sub_eval["episodes"][0]["scenario_seed"] == first_test_seed
+
+        exp_cfg_path = Path("configs/experiments.yaml")
+        if exp_cfg_path.exists():
+            exp_raw = yaml.safe_load(exp_cfg_path.read_text(encoding="utf-8")) or {}
+            if exp_raw.get("episode_budget_wave1") is None:
+                with pytest.raises(ValueError, match="episode_budget_wave1"):
+                    run_wave(
+                        1,
+                        config_path=exp_cfg_path,
+                        algorithms=["dqn"],
+                        allow_unfrozen=True,
+                        smoke_test=False,
+                    )
 
         # 7. Request M3-4: when Member 3's modules are present, run_wave + load_checkpoint(.npz) work end-to-end.
         try:
             from medialloc.agents.q_learning import QLearningAgent
             from medialloc.evaluation.evaluate_q_learning import evaluate_q_learning
-            from medialloc.training.checkpoint import load_checkpoint
-            from medialloc.training.run_wave import run_wave
         except ImportError:
             QLearningAgent = None  # type: ignore[assignment]
 
@@ -882,6 +909,17 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
                 require_training_complete=True,
             )
             assert ql_eval["num_scenarios"] == 2
+
+            from medialloc.training.run_wave import benchmark_throughput
+
+            live_bench = benchmark_throughput(
+                env_steps=8,
+                dqn_steps=8,
+                ppo_steps=8,
+                ql_steps=8,
+                E_S_rounded_override=e_s_override,
+            )
+            assert live_bench["q_learning_steps_per_sec"] > 0
 
 
 def test_m3_q_learning_checkpoint_and_wave_bridge(
@@ -1115,3 +1153,238 @@ def test_pooled_cohort_metrics_and_sla_guardrail(tmp_path: Path) -> None:
     assert dqn_out["best_checkpoint_feasible"] is True
     assert dqn_out["selection_status"] == "selected_feasible_best"
     assert dqn_out["fixed_priority_validation"]["cohort_metrics_available"] is True
+
+
+def test_m4_manifest_subset_seed_role_and_yaml_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify M4 manifest+seeds subsetting, bare-unseen rejection, YAML null guard, and pooled utilization."""
+    from medialloc.training._common import (
+        compute_pooled_bed_utilization,
+        evaluate_on_scenarios,
+        resolve_eval_scenarios,
+    )
+    from medialloc.training.run_wave import DEFAULT_SEEDS
+
+    assert DEFAULT_SEEDS == (42, 123, 7)
+
+    # 1. DQNAgent.q_values() rejects NaN / Inf observations fail-fast.
+    dqn = DQNAgent(DQNConfig(seed=7))
+    bad_obs = np.zeros(13, dtype=np.float32)
+    bad_obs[0] = np.nan
+    with pytest.raises(ValueError, match="NaN or Inf"):
+        dqn.q_values(bad_obs)
+
+    # 2. resolve_eval_scenarios() filters manifest subsets when both manifest_path and unseen_seeds are given.
+    manifest_file = tmp_path / "test_manifest.json"
+    manifest_file.write_text(
+        json.dumps(
+            {
+                "manifest_id": "test_manifest_v1",
+                "scenarios": [
+                    {
+                        "scenario_id": "s1",
+                        "bed_capacity": 8,
+                        "workload_rho": 0.6,
+                        "scenario_seed": 200001,
+                        "burn_in_hours": 168,
+                        "measured_hours": 336,
+                    },
+                    {
+                        "scenario_id": "s2",
+                        "bed_capacity": 12,
+                        "workload_rho": 1.2,
+                        "scenario_seed": 200002,
+                        "burn_in_hours": 168,
+                        "measured_hours": 336,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    subset = resolve_eval_scenarios(manifest_path=manifest_file, unseen_seeds=[200002])
+    assert len(subset) == 1
+    assert isinstance(subset[0], dict) and subset[0]["scenario_seed"] == 200002
+    with pytest.raises(ValueError, match="not found in manifest"):
+        resolve_eval_scenarios(manifest_path=manifest_file, unseen_seeds=[299999])
+    with pytest.raises(ValueError, match="integers"):
+        resolve_eval_scenarios(manifest_path=manifest_file, unseen_seeds=[True])  # type: ignore[list-item]
+
+    # 3. evaluate_dqn / evaluate_ppo reject bare unseen_seeds when env_factory=None (live ICUEnvironment),
+    # and default seed_role='evaluation' when manifest_path is supplied.
+    with pytest.raises(ValueError, match="manifest_path"):
+        evaluate_dqn(tmp_path / "unused.pt", unseen_seeds=[200001])
+    with pytest.raises(ValueError, match="manifest_path"):
+        evaluate_ppo(tmp_path / "unused.zip", unseen_seeds=[200001])
+
+    dqn_path = tmp_path / "m4_dqn.pt"
+    dqn_meta = build_checkpoint_metadata(
+        algorithm="dqn",
+        reward_id="R1",
+        experiment="A",
+        training_run_seed=42,
+        training_episodes_completed=1,
+        training_steps=8,
+        model_path=dqn_path,
+    )
+    save_checkpoint(dqn, dqn_path, dqn_meta)
+
+    seen_roles: list[str | None] = []
+
+    def _manifest_role_factory(
+        manifest_path: str | Path | None = None,
+        seed_role: str | None = None,
+    ) -> MockMediAllocEnv:
+        seen_roles.append(seed_role)
+        return MockMediAllocEnv(episode_len=4)
+
+    dqn_sub_eval = evaluate_dqn(
+        dqn_path,
+        env_factory=_manifest_role_factory,
+        manifest_path=manifest_file,
+        unseen_seeds=[200002],
+    )
+    assert dqn_sub_eval["num_scenarios"] == 1
+    assert dqn_sub_eval["episodes"][0]["scenario_seed"] == 200002
+    assert seen_roles == ["evaluation"]
+
+    # 4. Capacity-weighted pooled bed utilization validation & evaluation wiring.
+    with pytest.raises(ValueError, match="out of bounds"):
+        compute_pooled_bed_utilization([([9], 8)], measured_hours=1)
+    util_res = compute_pooled_bed_utilization(
+        [([4, 4], 8), ([6, 6], 12)],
+        measured_hours=2,
+    )
+    assert util_res["available"] is True
+    assert util_res["pooled_bed_utilization_pct"] == pytest.approx(50.0)
+
+    class _OccupancyMockEnv(MockMediAllocEnv):
+        def __init__(self, b_cap: int) -> None:
+            super().__init__(episode_len=2, start_all_valid=True)
+            self.B = b_cap
+            self.hourly_occupancies = [b_cap // 2] * 336
+
+    occ_eval = evaluate_on_scenarios(
+        policy_fn=lambda _o, m: int(np.flatnonzero(m)[0]),
+        env_factory=lambda B=8, rho=0.6: _OccupancyMockEnv(int(B)),
+        scenarios=[
+            {"seed": 101, "B": 8, "rho": 0.6},
+            {"seed": 102, "B": 12, "rho": 0.9},
+        ],
+    )
+    assert occ_eval["bed_utilization_available"] is True
+    assert occ_eval["pooled_bed_utilization_pct"] == pytest.approx(50.0)
+    assert occ_eval["total_occupied_bed_hours"] == (4 + 6) * 336
+    assert occ_eval["total_available_bed_hours"] == (8 + 12) * 336
+
+    no_occ_eval = evaluate_on_scenarios(
+        policy_fn=lambda _o, m: int(np.flatnonzero(m)[0]),
+        env_factory=lambda: MockMediAllocEnv(episode_len=2),
+        scenarios=[101],
+    )
+    assert no_occ_eval["bed_utilization_available"] is False
+    assert no_occ_eval["pooled_bed_utilization_pct"] is None
+
+    # 5. run_wave rejects unfilled null stubs in an active YAML file unless smoke_test=True,
+    # and deep-merges partial overrides without dropping sibling YAML keys.
+    exp_yaml = tmp_path / "experiments.yaml"
+    exp_yaml.write_text(
+        "\n".join(
+            [
+                "wave1_training_run_seeds: [42]",
+                "episode_budget_wave1: null",
+                "dqn:",
+                "  hidden_sizes: [64, 64]",
+                "  learning_rate: null",
+                "  gamma: 0.99",
+                "ppo:",
+                "  learning_rate: null",
+                "  gamma: 0.99",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="episode_budget_wave1"):
+        run_wave(
+            1,
+            config_path=exp_yaml,
+            algorithms=["dqn"],
+            env_factory=lambda: MockMediAllocEnv(episode_len=2),
+            allow_unfrozen=True,
+            smoke_test=False,
+        )
+    with pytest.raises(ValueError, match="learning_rate"):
+        run_wave(
+            1,
+            config_path=exp_yaml,
+            config_override={"episode_budget_wave1": 2},
+            algorithms=["dqn"],
+            env_factory=lambda: MockMediAllocEnv(episode_len=2),
+            allow_unfrozen=True,
+            smoke_test=False,
+        )
+
+    smoke_res = run_wave(
+        1,
+        config_path=exp_yaml,
+        config_override={"dqn": {"num_episodes": 2, "eval_freq_episodes": 2, "min_buffer_size": 4, "batch_size": 4}},
+        algorithms=["dqn"],
+        env_factory=lambda: MockMediAllocEnv(episode_len=2),
+        output_root=tmp_path / "models",
+        log_root=tmp_path / "logs",
+        allow_unfrozen=True,
+        smoke_test=True,
+    )
+    assert len(smoke_res) == 1
+    assert smoke_res[0]["episodes_completed"] == 2
+    assert "seed42" in smoke_res[0]["run_stem"]
+
+    # Deep merge preserved `hidden_sizes: [64, 64]` from YAML while merging `num_episodes`.
+    loaded_smoke, _ = load_checkpoint(smoke_res[0]["final_model_path"])
+    assert isinstance(loaded_smoke, DQNAgent)
+    assert loaded_smoke.config.hidden_dims == (64, 64)
+
+    # 6. benchmark_throughput() includes optional Q-Learning steps/sec when M3's module is present.
+    import dataclasses
+    import sys
+    import types
+    from medialloc.training.run_wave import benchmark_throughput
+
+    @dataclasses.dataclass
+    class _BenchQLConfig:
+        seed: int | None = None
+
+        @classmethod
+        def provisional_smoke_defaults(cls, seed: int | None = None) -> "_BenchQLConfig":
+            return cls(seed=seed)
+
+    class _BenchQLAgent:
+        def __init__(self, cfg: _BenchQLConfig) -> None:
+            self.cfg = cfg
+
+        def select_action(self, obs, mask, *, bed_capacity: int, deterministic: bool = False) -> int:
+            return int(np.flatnonzero(mask)[0])
+
+        def update(self, obs, action, reward, next_obs, terminated, next_mask, *, bed_capacity: int) -> dict[str, float]:
+            return {"abs_td_error": 0.0}
+
+        def decay_epsilon(self) -> float:
+            return 0.99
+
+    fake_ql = types.ModuleType("medialloc.agents.q_learning")
+    fake_ql.QLearningConfig = _BenchQLConfig  # type: ignore[attr-defined]
+    fake_ql.QLearningAgent = _BenchQLAgent  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "medialloc.agents.q_learning", fake_ql)
+
+    ql_bench = benchmark_throughput(
+        env_factory=lambda: MockMediAllocEnv(episode_len=4),
+        env_steps=16,
+        dqn_steps=16,
+        ppo_steps=16,
+        ql_steps=16,
+        seed=42,
+    )
+    assert ql_bench["q_learning_steps_per_sec"] > 0
+    assert ql_bench["est_minutes_per_600k_q_learning_steps"] >= 0

@@ -215,6 +215,8 @@ class DQNAgent:
             raise ValueError(
                 f"Expected observation of shape ({self.config.obs_dim},), got {obs_arr.shape}."
             )
+        if not np.all(np.isfinite(obs_arr)):
+            raise ValueError("Observation contains NaN or Inf values.")
         obs_tensor = torch.as_tensor(obs_arr, dtype=torch.float32, device=self.device).unsqueeze(0)
         q_vals = self.q_net(obs_tensor).squeeze(0).cpu().numpy()
         if action_mask is not None:

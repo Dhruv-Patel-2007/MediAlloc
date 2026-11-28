@@ -380,6 +380,13 @@ def load_scenario_manifest(manifest_path: str | Path) -> list[dict[str, Any]]:
     )
 
 
+def _extract_scenario_seed(item: dict[str, Any]) -> int:
+    raw_seed = item.get("seed", item.get("scenario_seed"))
+    if raw_seed is None or isinstance(raw_seed, (bool, np.bool_)):
+        raise ValueError(f"Manifest scenario missing valid integer seed: {item!r}")
+    return int(raw_seed)
+
+
 def resolve_eval_scenarios(
     scenarios: Iterable[dict[str, Any] | int] | None = None,
     manifest_path: str | Path | None = None,
@@ -389,9 +396,36 @@ def resolve_eval_scenarios(
     if scenarios is not None:
         return list(scenarios)
     if manifest_path is not None:
-        return load_scenario_manifest(manifest_path)
+        manifest_scenarios = load_scenario_manifest(manifest_path)
+        if unseen_seeds is not None:
+            requested: list[int] = []
+            for raw_seed in unseen_seeds:
+                if isinstance(raw_seed, (bool, np.bool_)) or not isinstance(
+                    raw_seed, (int, np.integer)
+                ):
+                    raise ValueError(
+                        f"unseen_seeds must contain integers, got {raw_seed!r}."
+                    )
+                requested.append(int(raw_seed))
+            by_seed = {_extract_scenario_seed(sc): sc for sc in manifest_scenarios}
+            missing = [s for s in requested if s not in by_seed]
+            if missing:
+                raise ValueError(
+                    f"Requested seeds {missing} were not found in manifest `{manifest_path}`."
+                )
+            return [by_seed[s] for s in requested]
+        return manifest_scenarios
     if unseen_seeds is not None:
-        return [int(s) for s in unseen_seeds]
+        resolved: list[dict[str, Any] | int] = []
+        for raw_seed in unseen_seeds:
+            if isinstance(raw_seed, (bool, np.bool_)) or not isinstance(
+                raw_seed, (int, np.integer)
+            ):
+                raise ValueError(
+                    f"unseen_seeds must contain integers, got {raw_seed!r}."
+                )
+            resolved.append(int(raw_seed))
+        return resolved
     raise ValueError(
         "Provide `scenarios`, `manifest_path`, or `unseen_seeds` for evaluation."
     )
@@ -639,6 +673,91 @@ def annotate_validation_selection(
     return summary
 
 
+def _extract_hourly_occupancies(env: gym.Env) -> list[int] | None:
+    """Return per-hour occupied bed counts if exposed by the environment."""
+    target = getattr(env, "unwrapped", env)
+    val = getattr(target, "hourly_occupancies", None)
+    if callable(val):
+        occ = val()
+        return list(occ) if occ is not None else None
+    if isinstance(val, (list, tuple)):
+        return list(val)
+    return None
+
+
+def compute_pooled_bed_utilization(
+    scenario_occupancies: list[tuple[list[int] | None, int | None]],
+    *,
+    measured_hours: int = 336,
+) -> dict[str, Any]:
+    """Compute capacity-weighted pooled bed utilization percentage across scenarios.
+
+    Formula:
+        U_pooled = (sum_i sum_{t=1..measured_hours} O_{i,t}) / (sum_i measured_hours * B_i) * 100
+    """
+    if not scenario_occupancies:
+        return {
+            "available": False,
+            "pooled_bed_utilization_pct": None,
+            "reason": "no_scenarios",
+        }
+
+    total_occupied_bed_hours = 0
+    total_available_bed_hours = 0
+
+    for idx, (occupancies, bed_capacity) in enumerate(scenario_occupancies):
+        if occupancies is None:
+            return {
+                "available": False,
+                "pooled_bed_utilization_pct": None,
+                "reason": "missing_hourly_occupancies",
+            }
+        if (
+            bed_capacity is None
+            or isinstance(bed_capacity, (bool, np.bool_))
+            or not isinstance(bed_capacity, (int, np.integer))
+            or int(bed_capacity) <= 0
+        ):
+            return {
+                "available": False,
+                "pooled_bed_utilization_pct": None,
+                "reason": "invalid_or_missing_bed_capacity",
+            }
+
+        b_cap = int(bed_capacity)
+        if len(occupancies) != measured_hours:
+            raise ValueError(
+                f"Scenario {idx} expected {measured_hours} hourly_occupancies, got {len(occupancies)}."
+            )
+
+        for hour_idx, occ in enumerate(occupancies):
+            if isinstance(occ, (bool, np.bool_)) or not isinstance(occ, (int, np.integer)):
+                raise ValueError(
+                    f"Scenario {idx} hour {hour_idx} occupancy must be an integer, got {occ!r}."
+                )
+            occ_int = int(occ)
+            if occ_int < 0 or occ_int > b_cap:
+                raise ValueError(
+                    f"Scenario {idx} hour {hour_idx} occupancy {occ_int} out of bounds [0, {b_cap}]."
+                )
+            total_occupied_bed_hours += occ_int
+
+        total_available_bed_hours += measured_hours * b_cap
+
+    pooled_pct = (
+        100.0 * float(total_occupied_bed_hours) / float(total_available_bed_hours)
+        if total_available_bed_hours > 0
+        else 0.0
+    )
+    return {
+        "available": True,
+        "pooled_bed_utilization_pct": pooled_pct,
+        "total_occupied_bed_hours": total_occupied_bed_hours,
+        "total_available_bed_hours": total_available_bed_hours,
+        "reason": None,
+    }
+
+
 def evaluate_on_scenarios(
     policy_fn: Callable[[np.ndarray, np.ndarray], int],
     env_factory: Callable[..., gym.Env],
@@ -650,6 +769,7 @@ def evaluate_on_scenarios(
 ) -> dict[str, Any]:
     """Run deterministic evaluation across scenario dicts or integer seeds."""
     records: list[dict[str, Any]] = []
+    scenario_occupancies: list[tuple[list[int] | None, int | None]] = []
     for item in scenarios:
         if isinstance(item, (int, np.integer)):
             seed = int(item)
@@ -692,6 +812,16 @@ def evaluate_on_scenarios(
 
         try:
             ep_summary = run_episode(env, policy_fn, seed=seed, options=options)
+            target = getattr(env, "unwrapped", env)
+            ep_b = getattr(target, "B", getattr(target, "bed_capacity", bed_capacity))
+            ep_b_int = (
+                int(ep_b)
+                if ep_b is not None
+                and not isinstance(ep_b, (bool, np.bool_))
+                and isinstance(ep_b, (int, np.integer))
+                else None
+            )
+            scenario_occupancies.append((_extract_hourly_occupancies(env), ep_b_int))
         finally:
             env.close()
 
@@ -720,6 +850,15 @@ def evaluate_on_scenarios(
         vals = [float(r[cls_key]) for r in records if cls_key in r]
         if len(vals) == len(records):
             aggregate[f"mean_{cls_key}"] = float(np.mean(vals))
+
+    util_result = compute_pooled_bed_utilization(scenario_occupancies, measured_hours=336)
+    aggregate["bed_utilization_available"] = util_result["available"]
+    aggregate["pooled_bed_utilization_pct"] = util_result["pooled_bed_utilization_pct"]
+    if util_result["available"]:
+        aggregate["total_occupied_bed_hours"] = util_result["total_occupied_bed_hours"]
+        aggregate["total_available_bed_hours"] = util_result["total_available_bed_hours"]
+    else:
+        aggregate["bed_utilization_unavailable_reason"] = util_result["reason"]
 
     pooled = _pool_cohort_counts_from_episodes(records)
     if pooled is not None:
