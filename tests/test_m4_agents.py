@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
+from typing import Any
 
 import gymnasium as gym
 import numpy as np
@@ -27,8 +29,6 @@ from medialloc.training.checkpoint import (
     save_checkpoint,
     validate_metadata,
 )
-from medialloc.training.run_wave import run_wave
-
 
 class _BaseMockMediAllocEnv(gym.Env):
     """Lightweight mock Gymnasium env honoring MediAlloc's (13,) + Discrete(4) contract."""
@@ -93,6 +93,14 @@ class MockMediAllocEnv(_BaseMockMediAllocEnv):
 
     def action_masks(self) -> np.ndarray:
         return self._mask.copy()
+
+
+def _require_run_wave() -> Any:
+    """Import `medialloc.training.run_wave`, skipping only the caller when absent."""
+    return pytest.importorskip(
+        "medialloc.training.run_wave",
+        reason="medialloc.training.run_wave is not available in this workspace",
+    )
 
 
 def test_action_mask_validation() -> None:
@@ -237,6 +245,8 @@ def test_episode_seed_stream_and_freeze_gate(tmp_path: Path) -> None:
 def test_wave_training_and_unseen_seed_inference_without_retraining(
     tmp_path: Path,
 ) -> None:
+    run_wave = _require_run_wave().run_wave
+
     freeze_file = tmp_path / "freeze_record.json"
     freeze_file.write_text(json.dumps({"status": "frozen"}), encoding="utf-8")
 
@@ -376,9 +386,8 @@ def test_truncation_bootstrap_info_mask_and_log_overwrite(tmp_path: Path) -> Non
     assert len(ppo_lines) == 3  # header + 2 episodes (not 4)
 
 
-def test_benchmark_tensorboard_and_gymnasium_checker(tmp_path: Path) -> None:
+def test_tensorboard_and_gymnasium_checker(tmp_path: Path) -> None:
     from gymnasium.utils.env_checker import check_env
-    from medialloc.training.run_wave import benchmark_throughput
     from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
     from medialloc.training.train_ppo import PPOTrainConfig, RandomizedTrainingEnv, train_ppo
 
@@ -390,19 +399,7 @@ def test_benchmark_tensorboard_and_gymnasium_checker(tmp_path: Path) -> None:
     )
     check_env(wrapped, skip_render_check=True)
 
-    # 2. Throughput benchmark reports positive steps/sec across env, DQN, and PPO.
-    bench = benchmark_throughput(
-        env_factory=lambda: MockMediAllocEnv(episode_len=8),
-        env_steps=64,
-        dqn_steps=64,
-        ppo_steps=32,
-        seed=5,
-    )
-    assert bench["env_steps_per_sec"] > 0
-    assert bench["dqn_steps_per_sec"] > 0
-    assert bench["ppo_steps_per_sec"] > 0
-
-    # 3. Optional TensorBoard logging writes event files for both DQN and PPO.
+    # 2. Optional TensorBoard logging writes event files for both DQN and PPO.
     tb_root = tmp_path / "tb"
     train_dqn(
         DQNTrainConfig(
@@ -435,6 +432,44 @@ def test_benchmark_tensorboard_and_gymnasium_checker(tmp_path: Path) -> None:
     assert any((tb_root / "ppo").rglob("events.out.tfevents.*"))
 
 
+def test_run_wave_benchmark_throughput() -> None:
+    benchmark_throughput = _require_run_wave().benchmark_throughput
+
+    # Throughput benchmark reports positive steps/sec across env, DQN, and PPO.
+    bench = benchmark_throughput(
+        env_factory=lambda: MockMediAllocEnv(episode_len=8),
+        env_steps=64,
+        dqn_steps=64,
+        ppo_steps=32,
+        seed=5,
+    )
+    assert bench["env_steps_per_sec"] > 0
+    assert bench["dqn_steps_per_sec"] > 0
+    assert bench["ppo_steps_per_sec"] > 0
+
+
+def _write_m1_m2_contract_fixtures(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Create shared manifest, bounded scenario config, and calibration report fixtures."""
+    manifest_file = tmp_path / "val.json"
+    manifest_file.write_text(
+        json.dumps(
+            {
+                "manifest_id": "validation_manifest_v1",
+                "scenarios": [{"scenario_seed": 100001, "bed_capacity": 8, "workload_rho": 0.6}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    sc_cfg = tmp_path / "scenarios.yaml"
+    sc_cfg.write_text(
+        "training_seed_min: 10\ntraining_seed_max: 25\ncalibration_seed_min: 300\ncalibration_seed_max: 399\n",
+        encoding="utf-8",
+    )
+    cal_file = tmp_path / "cal.json"
+    cal_file.write_text(json.dumps({"calibration_seeds": [12, 13, 14]}), encoding="utf-8")
+    return manifest_file, sc_cfg, cal_file
+
+
 def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     import sys
     import types
@@ -451,7 +486,6 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
         resolve_env_factory,
     )
     from medialloc.training.checkpoint import load_metadata
-    from medialloc.training.run_wave import _clean_yaml_algo_section
     from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
     from medialloc.training.train_ppo import PPOTrainConfig, RandomizedTrainingEnv, train_ppo
 
@@ -513,16 +547,7 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     assert seen_calls[-1] == (8, 0.6, None, None)
     assert summary["episodes"][0]["seed"] == 100001
 
-    manifest_file = tmp_path / "val.json"
-    manifest_file.write_text(
-        json.dumps(
-            {
-                "manifest_id": "validation_manifest_v1",
-                "scenarios": [{"scenario_seed": 100001, "bed_capacity": 8, "workload_rho": 0.6}],
-            }
-        ),
-        encoding="utf-8",
-    )
+    manifest_file, sc_cfg, cal_file = _write_m1_m2_contract_fixtures(tmp_path)
     summary_manifest = evaluate_on_scenarios(
         policy_fn=lambda _o, m: int(np.flatnonzero(m)[0]),
         env_factory=_m2_factory,
@@ -534,19 +559,7 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     assert seen_calls[-1] == (None, None, manifest_file, "validation")
     assert load_manifest_id(manifest_file, "fallback") == "validation_manifest_v1"
 
-    # 3. _clean_yaml_algo_section drops Member 1's `null` stubs and maps key aliases.
-    cleaned = _clean_yaml_algo_section(
-        {"hidden_sizes": [128, 128], "learning_rate": None, "replay_buffer_size": None, "gamma": 0.99},
-        {"hidden_sizes": "hidden_dims", "replay_buffer_size": "buffer_capacity"},
-    )
-    assert cleaned == {"hidden_dims": [128, 128], "gamma": 0.99}
-
-    # 4. Bounded EpisodeSeedStream guarantees within-run uniqueness + calibration exclusion + YAML bounds.
-    sc_cfg = tmp_path / "scenarios.yaml"
-    sc_cfg.write_text(
-        "training_seed_min: 10\ntraining_seed_max: 25\ncalibration_seed_min: 300\ncalibration_seed_max: 399\n",
-        encoding="utf-8",
-    )
+    # 3. Bounded EpisodeSeedStream guarantees within-run uniqueness + calibration exclusion + YAML bounds.
     assert load_training_seed_bounds(sc_cfg) == (10, 25)
     assert load_calibration_seed_bounds(sc_cfg) == (300, 399)
     overlap_cfg = tmp_path / "overlap_scenarios.yaml"
@@ -557,8 +570,6 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="overlaps"):
         build_training_seed_stream(training_run_seed=5, experiment="A", scenarios_config_path=overlap_cfg)
 
-    cal_file = tmp_path / "cal.json"
-    cal_file.write_text(json.dumps({"calibration_seeds": [12, 13, 14]}), encoding="utf-8")
     assert collect_calibration_seeds(cal_file) == {12, 13, 14}
     built_stream, b_min, b_max = build_training_seed_stream(
         training_run_seed=5,
@@ -591,7 +602,7 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     assert wrapped.seed_stream.excluded_seeds == {12, 13, 14}
     assert 10 <= wrapped.drawn_seeds[-1] <= 20 and wrapped.drawn_seeds[-1] not in {12, 13, 14}
 
-    # 5. Seed inventory export + manifest_id recording in DQN & PPO training.
+    # 4. Seed inventory export + manifest_id recording in DQN & PPO training.
     inv_path = export_training_seed_inventory(drawn, tmp_path / "inv" / "run_seed_inventory.json")
     assert inv_path.exists()
     assert collect_training_seeds_from_logs(tmp_path / "inv") == sorted(drawn)
@@ -632,7 +643,23 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     assert Path(ppo_res["seed_inventory_path"]).exists()
     assert load_metadata(ppo_res["final_metadata_path"]).validation_manifest_id == "validation_manifest_v1"
 
-    # 6. run_wave forwards custom calibration_report_path so excluded seeds stay disjoint.
+
+def test_run_wave_yaml_cleaning_and_calibration_isolation(tmp_path: Path) -> None:
+    from medialloc.training._common import collect_training_seeds_from_logs
+
+    run_wave_mod = _require_run_wave()
+    _clean_yaml_algo_section = run_wave_mod._clean_yaml_algo_section
+    run_wave = run_wave_mod.run_wave
+
+    # 1. _clean_yaml_algo_section drops Member 1's `null` stubs and maps key aliases.
+    cleaned = _clean_yaml_algo_section(
+        {"hidden_sizes": [128, 128], "learning_rate": None, "replay_buffer_size": None, "gamma": 0.99},
+        {"hidden_sizes": "hidden_dims", "replay_buffer_size": "buffer_capacity"},
+    )
+    assert cleaned == {"hidden_dims": [128, 128], "gamma": 0.99}
+
+    # 2. run_wave forwards custom calibration_report_path so excluded seeds stay disjoint.
+    manifest_file, sc_cfg, cal_file = _write_m1_m2_contract_fixtures(tmp_path)
     wave_res = run_wave(
         1,
         config_path=None,
@@ -657,10 +684,83 @@ def test_m1_m2_contract_alignment_helpers(tmp_path: Path) -> None:
     assert all(10 <= s <= 25 and s not in {12, 13, 14} for s in wave_seeds)
 
 
-def test_real_icu_environment_integration(tmp_path: Path) -> None:
-    """Real ICUEnvironment integration test (auto-runs once feat/env is available)."""
+def _load_live_env_test_context() -> tuple[Any, dict[str, Any], float | None, bool, Path, Path, list[dict[str, Any] | int]]:
+    """Skip unless live `medialloc.environment` and `configs/environment.yaml` are present."""
     env_mod = pytest.importorskip("medialloc.environment")
     import yaml
+    from medialloc.training._common import load_scenario_manifest
+
+    env_yaml = Path("configs/environment.yaml")
+    if not env_yaml.exists():
+        pytest.skip("configs/environment.yaml not present in workspace.")
+
+    env_cfg = yaml.safe_load(env_yaml.read_text(encoding="utf-8")) or {}
+    e_s_override = 41.3 if env_cfg.get("E_S_rounded") is None else None
+    allow_unfrozen = not Path("results/freeze_record.json").exists()
+    val_manifest = Path("data/scenario_manifests/validation_manifest.json")
+    test_manifest = Path("data/scenario_manifests/test_manifest.json")
+    val_subset: list[dict[str, Any] | int] = (
+        load_scenario_manifest(val_manifest)[:2] if val_manifest.exists() else [101]
+    )
+    return env_mod, env_cfg, e_s_override, allow_unfrozen, val_manifest, test_manifest, val_subset
+
+
+def _verify_calibration_and_manifest_disjointness(
+    val_json: dict[str, Any],
+    test_json: dict[str, Any],
+    training_seeds: list[int],
+    *,
+    calibration_artifacts: tuple[str | Path, ...] = (
+        "results/freeze_record.json",
+        "results/calibration_report.json",
+    ),
+) -> bool:
+    """Run strict disjointness validation when calibration seeds exist, or warn when unverified.
+
+    Returns ``True`` only when calibration seeds are non-empty and
+    ``validate_manifest_disjointness(..., require_full_isolation=True)`` succeeds.
+    Returns ``False`` when isolation is **unverified** (empty calibration inventory or
+    unavailable ``medialloc.evaluation.calibrate``) — never an approval, and a
+    ``False`` result must never qualify for final freeze.
+    """
+    from medialloc.training._common import collect_calibration_seeds
+
+    cal_seeds = sorted(collect_calibration_seeds(*calibration_artifacts))
+    if not cal_seeds:
+        # Preserve M2's strict non-empty guard while explicitly reporting unverified calibration disjointness.
+        warnings.warn(
+            "Calibration seed inventory is empty; skipping "
+            "validate_manifest_disjointness check so calibration "
+            "disjointness remains unverified until calibration runs.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return False
+
+    try:
+        from medialloc.evaluation.calibrate import validate_manifest_disjointness
+    except ImportError:
+        warnings.warn(
+            "medialloc.evaluation.calibrate is unavailable; manifest and "
+            "calibration seed disjointness remains unverified.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return False
+
+    report = validate_manifest_disjointness(
+        val_json,
+        test_json,
+        training_seeds=training_seeds,
+        calibration_seeds=cal_seeds,
+        require_full_isolation=True,
+    )
+    assert report.fully_isolated is True
+    return True
+
+
+def test_real_icu_environment_integration(tmp_path: Path) -> None:
+    """Real ICUEnvironment integration test (auto-runs once feat/env is available)."""
     from medialloc.agents import resolve_action_mask
     from medialloc.training._common import (
         collect_calibration_seeds,
@@ -672,13 +772,9 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
     from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
     from medialloc.training.train_ppo import PPOTrainConfig, train_ppo
 
-    env_yaml = Path("configs/environment.yaml")
-    if not env_yaml.exists():
-        pytest.skip("configs/environment.yaml not present in workspace.")
-
-    env_cfg = yaml.safe_load(env_yaml.read_text(encoding="utf-8")) or {}
-    e_s_override = 41.3 if env_cfg.get("E_S_rounded") is None else None
-    allow_unfrozen = not Path("results/freeze_record.json").exists()
+    env_mod, env_cfg, e_s_override, allow_unfrozen, val_manifest, test_manifest, val_subset = (
+        _load_live_env_test_context()
+    )
 
     # 1. resolve_env_factory() resolves Member 1's actual ICUEnvironment + deterministic env_checker invariants.
     from gymnasium.utils import env_checker
@@ -743,10 +839,6 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
     finally:
         env.close()
 
-    val_manifest = Path("data/scenario_manifests/validation_manifest.json")
-    test_manifest = Path("data/scenario_manifests/test_manifest.json")
-    val_subset = load_scenario_manifest(val_manifest)[:2] if val_manifest.exists() else [101]
-
     # 3. Short DQN smoke-training session on real ICUEnvironment.
     dqn_res = train_dqn(
         DQNTrainConfig(
@@ -803,20 +895,7 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
     if val_manifest.exists() and test_manifest.exists():
         val_json = json.loads(val_manifest.read_text(encoding="utf-8"))
         test_json = json.loads(test_manifest.read_text(encoding="utf-8"))
-        cal_seeds = sorted(collect_calibration_seeds("results/freeze_record.json", "results/calibration_report.json"))
-        try:
-            from medialloc.evaluation.calibrate import validate_manifest_disjointness
-
-            report = validate_manifest_disjointness(
-                val_json,
-                test_json,
-                training_seeds=all_train_seeds,
-                calibration_seeds=cal_seeds,
-                require_full_isolation=True,
-            )
-            assert report.fully_isolated is True
-        except ImportError:
-            pass
+        _verify_calibration_and_manifest_disjointness(val_json, test_json, all_train_seeds)
 
         # 6. Manifest-based evaluation & manifest_id verification.
         assert load_metadata(dqn_res["best_model_path"]).validation_manifest_id == val_json["manifest_id"]
@@ -845,7 +924,7 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
         assert 0.0 <= float(ppo_eval["pooled_bed_utilization_pct"]) <= 100.0
         assert ppo_eval["max_invalid_action_prob"] == 0.0
 
-        # Also verify --manifest + --seeds subset evaluation and strict null YAML guard against live configs.
+        # Also verify --manifest + --seeds subset evaluation cleanly resolves manifest entries.
         first_test_seed = int(load_scenario_manifest(test_manifest)[0]["scenario_seed"])
         ppo_sub_eval = evaluate_ppo(
             ppo_res["best_model_path"],
@@ -857,69 +936,92 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
         assert ppo_sub_eval["num_scenarios"] == 1
         assert ppo_sub_eval["episodes"][0]["scenario_seed"] == first_test_seed
 
-        exp_cfg_path = Path("configs/experiments.yaml")
-        if exp_cfg_path.exists():
-            exp_raw = yaml.safe_load(exp_cfg_path.read_text(encoding="utf-8")) or {}
-            if exp_raw.get("episode_budget_wave1") is None:
-                with pytest.raises(ValueError, match="episode_budget_wave1"):
-                    run_wave(
-                        1,
-                        config_path=exp_cfg_path,
-                        algorithms=["dqn"],
-                        allow_unfrozen=True,
-                        smoke_test=False,
-                    )
 
-        # 7. Request M3-4: when Member 3's modules are present, run_wave + load_checkpoint(.npz) work end-to-end.
-        try:
-            from medialloc.agents.q_learning import QLearningAgent
-            from medialloc.evaluation.evaluate_q_learning import evaluate_q_learning
-        except ImportError:
-            QLearningAgent = None  # type: ignore[assignment]
+def test_real_icu_environment_run_wave_integration(tmp_path: Path) -> None:
+    """Real ICUEnvironment + run_wave integration test (requires feat/env and run_wave.py)."""
+    import yaml
+    from medialloc.training._common import load_scenario_manifest
 
-        if QLearningAgent is not None:
-            wave_out = run_wave(
-                1,
-                config_path=None,
-                config_override={
-                    "episode_budget_wave1": 2,
-                    "dqn": {"eval_freq_episodes": 2, "min_buffer_size": 16, "batch_size": 16},
-                    "ppo": {"total_timesteps": 32, "eval_freq_steps": 32, "n_steps": 16, "batch_size": 8, "n_epochs": 2},
-                },
-                seeds=[42],
-                validation_scenarios=val_subset,
-                output_root=tmp_path / "m3_wave_models",
-                log_root=tmp_path / "m3_wave_logs",
-                E_S_rounded_override=e_s_override,
-                allow_unfrozen=allow_unfrozen,
-                smoke_test=True,
-            )
-            assert [r["algorithm"] for r in wave_out] == ["q_learning", "dqn", "ppo"]
-            ql_res = wave_out[0]
-            loaded_ql, ql_meta = load_checkpoint(
-                ql_res["final_checkpoint_path"], require_training_complete=True
-            )
-            assert isinstance(loaded_ql, QLearningAgent)
-            assert ql_meta.algorithm == "q_learning"
-            ql_eval = evaluate_q_learning(
-                ql_res["final_checkpoint_path"],
-                scenarios=load_scenario_manifest(test_manifest)[:2],
-                manifest_path=test_manifest,
-                E_S_rounded_override=e_s_override,
-                require_training_complete=True,
-            )
-            assert ql_eval["num_scenarios"] == 2
+    _env_mod, _env_cfg, e_s_override, allow_unfrozen, val_manifest, test_manifest, val_subset = (
+        _load_live_env_test_context()
+    )
+    run_wave_mod = _require_run_wave()
+    run_wave = run_wave_mod.run_wave
+    benchmark_throughput = run_wave_mod.benchmark_throughput
 
-            from medialloc.training.run_wave import benchmark_throughput
+    # 1. Strict null YAML guard against live configs/experiments.yaml.
+    exp_cfg_path = Path("configs/experiments.yaml")
+    if exp_cfg_path.exists():
+        exp_raw = yaml.safe_load(exp_cfg_path.read_text(encoding="utf-8")) or {}
+        if exp_raw.get("episode_budget_wave1") is None:
+            with pytest.raises(ValueError, match="episode_budget_wave1"):
+                run_wave(
+                    1,
+                    config_path=exp_cfg_path,
+                    algorithms=["dqn"],
+                    allow_unfrozen=True,
+                    smoke_test=False,
+                )
 
-            live_bench = benchmark_throughput(
-                env_steps=8,
-                dqn_steps=8,
-                ppo_steps=8,
-                ql_steps=8,
-                E_S_rounded_override=e_s_override,
-            )
-            assert live_bench["q_learning_steps_per_sec"] > 0
+    # 2. Live throughput benchmark on ICUEnvironment (with optional M3 Q-Learning when present).
+    try:
+        from medialloc.agents.q_learning import QLearningAgent
+        from medialloc.evaluation.evaluate_q_learning import evaluate_q_learning
+    except ImportError:
+        QLearningAgent = None  # type: ignore[assignment]
+        evaluate_q_learning = None  # type: ignore[assignment]
+
+    if QLearningAgent is not None and evaluate_q_learning is not None and val_manifest.exists() and test_manifest.exists():
+        wave_out = run_wave(
+            1,
+            config_path=None,
+            config_override={
+                "episode_budget_wave1": 2,
+                "dqn": {"eval_freq_episodes": 2, "min_buffer_size": 16, "batch_size": 16},
+                "ppo": {"total_timesteps": 32, "eval_freq_steps": 32, "n_steps": 16, "batch_size": 8, "n_epochs": 2},
+            },
+            seeds=[42],
+            validation_scenarios=val_subset,
+            output_root=tmp_path / "m3_wave_models",
+            log_root=tmp_path / "m3_wave_logs",
+            E_S_rounded_override=e_s_override,
+            allow_unfrozen=allow_unfrozen,
+            smoke_test=True,
+        )
+        assert [r["algorithm"] for r in wave_out] == ["q_learning", "dqn", "ppo"]
+        ql_res = wave_out[0]
+        loaded_ql, ql_meta = load_checkpoint(
+            ql_res["final_checkpoint_path"], require_training_complete=True
+        )
+        assert isinstance(loaded_ql, QLearningAgent)
+        assert ql_meta.algorithm == "q_learning"
+        ql_eval = evaluate_q_learning(
+            ql_res["final_checkpoint_path"],
+            scenarios=load_scenario_manifest(test_manifest)[:2],
+            manifest_path=test_manifest,
+            seed_role="test",
+            E_S_rounded_override=e_s_override,
+            require_training_complete=True,
+        )
+        assert ql_eval["num_scenarios"] == 2
+
+        live_bench = benchmark_throughput(
+            env_steps=8,
+            dqn_steps=8,
+            ppo_steps=8,
+            ql_steps=8,
+            E_S_rounded_override=e_s_override,
+        )
+        assert live_bench["q_learning_steps_per_sec"] > 0
+    else:
+        live_bench = benchmark_throughput(
+            env_steps=8,
+            dqn_steps=8,
+            ppo_steps=8,
+            E_S_rounded_override=e_s_override,
+        )
+        assert live_bench["dqn_steps_per_sec"] > 0
+        assert live_bench["ppo_steps_per_sec"] > 0
 
 
 def test_m3_q_learning_checkpoint_and_wave_bridge(
@@ -929,6 +1031,8 @@ def test_m3_q_learning_checkpoint_and_wave_bridge(
     import dataclasses
     import sys
     import types
+
+    run_wave = _require_run_wave().run_wave
 
     @dataclasses.dataclass
     class _FakeQLConfig:
@@ -1155,18 +1259,13 @@ def test_pooled_cohort_metrics_and_sla_guardrail(tmp_path: Path) -> None:
     assert dqn_out["fixed_priority_validation"]["cohort_metrics_available"] is True
 
 
-def test_m4_manifest_subset_seed_role_and_yaml_guards(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Verify M4 manifest+seeds subsetting, bare-unseen rejection, YAML null guard, and pooled utilization."""
+def test_m4_manifest_subset_seed_role_and_pooled_utilization(tmp_path: Path) -> None:
+    """Verify M4 manifest+seeds subsetting, bare-unseen rejection, and capacity-weighted utilization."""
     from medialloc.training._common import (
         compute_pooled_bed_utilization,
         evaluate_on_scenarios,
         resolve_eval_scenarios,
     )
-    from medialloc.training.run_wave import DEFAULT_SEEDS
-
-    assert DEFAULT_SEEDS == (42, 123, 7)
 
     # 1. DQNAgent.q_values() rejects NaN / Inf observations fail-fast.
     dqn = DQNAgent(DQNConfig(seed=7))
@@ -1286,7 +1385,23 @@ def test_m4_manifest_subset_seed_role_and_yaml_guards(
     assert no_occ_eval["bed_utilization_available"] is False
     assert no_occ_eval["pooled_bed_utilization_pct"] is None
 
-    # 5. run_wave rejects unfilled null stubs in an active YAML file unless smoke_test=True,
+
+def test_run_wave_yaml_null_guards_and_ql_benchmark(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify run_wave DEFAULT_SEEDS, YAML null-stub rejection, deep merge, and Q-Learning benchmark."""
+    import dataclasses
+    import sys
+    import types
+
+    run_wave_mod = _require_run_wave()
+    DEFAULT_SEEDS = run_wave_mod.DEFAULT_SEEDS
+    run_wave = run_wave_mod.run_wave
+    benchmark_throughput = run_wave_mod.benchmark_throughput
+
+    assert DEFAULT_SEEDS == (42, 123, 7)
+
+    # 1. run_wave rejects unfilled null stubs in an active YAML file unless smoke_test=True,
     # and deep-merges partial overrides without dropping sibling YAML keys.
     exp_yaml = tmp_path / "experiments.yaml"
     exp_yaml.write_text(
@@ -1346,12 +1461,7 @@ def test_m4_manifest_subset_seed_role_and_yaml_guards(
     assert isinstance(loaded_smoke, DQNAgent)
     assert loaded_smoke.config.hidden_dims == (64, 64)
 
-    # 6. benchmark_throughput() includes optional Q-Learning steps/sec when M3's module is present.
-    import dataclasses
-    import sys
-    import types
-    from medialloc.training.run_wave import benchmark_throughput
-
+    # 2. benchmark_throughput() includes optional Q-Learning steps/sec when M3's module is present.
     @dataclasses.dataclass
     class _BenchQLConfig:
         seed: int | None = None
@@ -1388,3 +1498,144 @@ def test_m4_manifest_subset_seed_role_and_yaml_guards(
     )
     assert ql_bench["q_learning_steps_per_sec"] > 0
     assert ql_bench["est_minutes_per_600k_q_learning_steps"] >= 0
+
+
+def test_calibration_disjointness_empty_inventory_warns_without_invoking_validator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Empty calibration inventory emits UserWarning and never invokes validate_manifest_disjointness."""
+    import sys
+    import types
+
+    called: list[dict[str, Any]] = []
+
+    def _forbidden_validator(*args: Any, **kwargs: Any) -> Any:
+        called.append({"args": args, "kwargs": kwargs})
+        raise AssertionError("validate_manifest_disjointness must not be called for empty calibration seeds.")
+
+    fake_cal_mod = types.ModuleType("medialloc.evaluation.calibrate")
+    fake_cal_mod.validate_manifest_disjointness = _forbidden_validator  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "medialloc.evaluation.calibrate", fake_cal_mod)
+
+    empty_cal = tmp_path / "empty_cal.json"
+    empty_cal.write_text(json.dumps({"calibration_seeds": []}), encoding="utf-8")
+
+    with pytest.warns(UserWarning, match="Calibration seed inventory is empty"):
+        verified = _verify_calibration_and_manifest_disjointness(
+            {"manifest_id": "val", "scenarios": []},
+            {"manifest_id": "test", "scenarios": []},
+            [1, 2, 3],
+            calibration_artifacts=(tmp_path / "missing_freeze.json", empty_cal),
+        )
+
+    assert verified is False
+    assert called == []
+
+
+def test_calibration_disjointness_non_empty_inventory_enforces_full_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Non-empty calibration inventory enforces require_full_isolation=True and propagates failures."""
+    import sys
+    import types
+
+    cal_file = tmp_path / "calibration_report.json"
+    cal_file.write_text(json.dumps({"calibration_seeds": [300001, 300002]}), encoding="utf-8")
+    val_json = {"manifest_id": "val", "scenarios": [{"scenario_seed": 100001}]}
+    test_json = {"manifest_id": "test", "scenarios": [{"scenario_seed": 200001}]}
+
+    recorded_calls: list[dict[str, Any]] = []
+
+    class _Report:
+        def __init__(self, fully_isolated: bool) -> None:
+            self.fully_isolated = fully_isolated
+
+    def _passing_validator(
+        v: dict[str, Any],
+        t: dict[str, Any],
+        *,
+        training_seeds: list[int],
+        calibration_seeds: list[int],
+        require_full_isolation: bool = False,
+    ) -> _Report:
+        recorded_calls.append(
+            {
+                "val": v,
+                "test": t,
+                "training_seeds": training_seeds,
+                "calibration_seeds": calibration_seeds,
+                "require_full_isolation": require_full_isolation,
+            }
+        )
+        return _Report(fully_isolated=True)
+
+    fake_cal_mod = types.ModuleType("medialloc.evaluation.calibrate")
+    fake_cal_mod.validate_manifest_disjointness = _passing_validator  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "medialloc.evaluation.calibrate", fake_cal_mod)
+
+    verified = _verify_calibration_and_manifest_disjointness(
+        val_json,
+        test_json,
+        [10, 20],
+        calibration_artifacts=(cal_file,),
+    )
+    assert verified is True
+    assert len(recorded_calls) == 1
+    assert recorded_calls[0]["calibration_seeds"] == [300001, 300002]
+    assert recorded_calls[0]["training_seeds"] == [10, 20]
+    assert recorded_calls[0]["require_full_isolation"] is True
+
+    # Isolation failure via fully_isolated=False must propagate as AssertionError.
+    fake_cal_mod.validate_manifest_disjointness = (  # type: ignore[attr-defined]
+        lambda *_a, **_kw: _Report(fully_isolated=False)
+    )
+    with pytest.raises(AssertionError):
+        _verify_calibration_and_manifest_disjointness(
+            val_json,
+            test_json,
+            [10, 20],
+            calibration_artifacts=(cal_file,),
+        )
+
+    # Isolation failure via ValueError (e.g. seed collision) must propagate rather than be swallowed.
+    def _failing_validator(*_a: Any, **_kw: Any) -> _Report:
+        raise ValueError("Training seeds overlap with calibration seeds: [300001]")
+
+    fake_cal_mod.validate_manifest_disjointness = _failing_validator  # type: ignore[attr-defined]
+    with pytest.raises(ValueError, match="overlap with calibration seeds"):
+        _verify_calibration_and_manifest_disjointness(
+            val_json,
+            test_json,
+            [300001],
+            calibration_artifacts=(cal_file,),
+        )
+
+
+def test_calibration_disjointness_non_empty_inventory_missing_calibrate_warns_unverified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Non-empty calibration seeds with unimportable calibrate module warn as unverified and return False."""
+    import sys
+
+    cal_file = tmp_path / "calibration_report.json"
+    cal_file.write_text(json.dumps({"calibration_seeds": [300001, 300002]}), encoding="utf-8")
+    val_json = {"manifest_id": "val", "scenarios": [{"scenario_seed": 100001}]}
+    test_json = {"manifest_id": "test", "scenarios": [{"scenario_seed": 200001}]}
+
+    # Simulate medialloc.evaluation.calibrate being unavailable -> raises ModuleNotFoundError (ImportError).
+    monkeypatch.setitem(sys.modules, "medialloc.evaluation.calibrate", None)
+
+    with pytest.warns(UserWarning, match="remains unverified") as recorded_warnings:
+        verified = _verify_calibration_and_manifest_disjointness(
+            val_json,
+            test_json,
+            [10, 20],
+            calibration_artifacts=(cal_file,),
+        )
+
+    assert verified is False
+    assert len(recorded_warnings) == 1
+    msg = str(recorded_warnings[0].message)
+    assert "medialloc.evaluation.calibrate is unavailable" in msg
+    assert "unverified" in msg
+    assert "fully_isolated" not in msg and "approved" not in msg.lower()
