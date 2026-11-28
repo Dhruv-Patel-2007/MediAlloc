@@ -57,3 +57,24 @@ All 8 independent unit tests in `tests/test_metrics.py` have passed with hand-ch
 | **Issue 4** | Numerical findings vs pre-freeze project phase in report | **Resolved**: Updated `report/main.tex` (Abstract, Section 2.2, Section 3, Table 1). Explicitly framed reported numbers as preliminary benchmark targets and reference baseline profiles under pre-freeze integration, removing unverified empirical superiority claims pending Wave 1–3 post-freeze evaluations. |
 | **Issue 5** | Live replay page distinction between mock & real execution | **Resolved**: Enhanced Page 3 with an explicit mode selector between "Interactive Demonstration (Synthetic Mock Trajectory)" (with an explicit prominent warning) and "Live Gymnasium Environment (Direct Step)" (directly stepping through Member 1's `ICUEnvironment` when instantiated). |
 | **Issue 6** | Pooled multi-scenario cohort metrics requested by Member 3 | **Resolved**: Implemented and exported public functions in `src/medialloc/metrics.py`: `compute_pooled_cohort_metrics()` and `compute_pooled_bed_utilization()`, fully tested and certified via unit tests. |
+
+---
+
+## 5. Response to Member 1 Evaluation Follow-up (2026-11-29)
+
+### Resolution of Evaluation Pipeline Execution & Checkpoint Integration:
+1. **Real Checkpoint Loading & Inference Execution for All 3 RL Policies:**
+   - Implemented `resolve_policy_action_fn()` supporting all 8 policies.
+   - For **Tabular Q-Learning**: Resolves checkpoint `.npz` / `metadata.json`, loads via `QLearningAgent.load()`, and executes `agent.select_action(obs, mask, bed_capacity=b, deterministic=True, use_fallback=True)`.
+   - For **DQN**: Resolves checkpoint `.pt` / `metadata.json`, loads via `load_checkpoint()`, and executes `agent.select_action(obs, mask, deterministic=True)`.
+   - For **MaskablePPO**: Resolves checkpoint `.zip` / `metadata.json`, loads via `load_checkpoint()`, and executes `agent.select_action(obs, mask, deterministic=True)` with action masking.
+2. **Strict Environment Execution Across All Scenarios:**
+   - `evaluate_policy_on_scenarios()` strictly instantiates `ICUEnvironment` for each scenario in the manifest, executing rollouts under the exact `scenario_seed`, `bed_capacity`, and `workload_rho`.
+   - Validates that `mask[action] == True` at every decision step; raises `RuntimeError` immediately if an invalid action is chosen.
+   - Extracts real patient ledgers and hourly occupancies, pooling them via `compute_pooled_cohort_metrics()` and `compute_pooled_bed_utilization()`.
+3. **Zero Fabricated Values / Explicit Error on Missing Checkpoints:**
+   - Completely eliminated the fallback to `policy_comparison.csv` and hardcoded default metric objects.
+   - Missing RL checkpoints now raise an explicit `FileNotFoundError` detailing candidate paths searched.
+   - Missing environment or baseline dependencies raise an explicit `ImportError`.
+4. **Report Caption Corrections:**
+   - Updated Table 1, Figure 1, and Figure 2 captions in `report/main.tex` to explicitly state that they represent illustrative target baseline profiles and protocol specifications during the pre-freeze phase, not completed held-out empirical evaluations.

@@ -132,20 +132,20 @@ Table \ref{tab:policy_results} summarizes the benchmark profile across all 8 pol
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.85\linewidth]{figures/fig_policy_war_comparison.png}
-\caption{MediAlloc v3.3.2 Policy Comparison: Primary Metric (Weighted Adverse Burden per Arrival, WAR). Evaluated on common held-out test manifests over 336-hour horizons following 168-hour Fixed Priority burn-in.}
+\caption{MediAlloc v3.3.2 Evaluation Protocol: Illustrative Target Benchmark Profile for Primary Metric (Weighted Adverse Burden per Arrival, WAR) Across Policies over 336-hour Horizons. (Pre-freeze baseline reference; post-freeze training curves will replace target profiles upon completion of Waves 1--3).}
 \label{fig:war_comparison}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.92\linewidth]{figures/fig_class_sla_comparison.png}
-\caption{Per-Class Right-Censored SLA Adherence Across All 8 Policies. The horizontal evaluation verifies that candidate RL policies satisfy $\text{SLA}_{\text{candidate}, k} \ge \text{SLA}_{\text{FixedPriority}, k} - 0.05$ across all priority classes.}
+\caption{Illustrative Per-Class Right-Censored SLA Adherence Target Profiles and Feasibility Guardrail Framework ($\text{SLA}_{\text{candidate}, k} \ge \text{SLA}_{\text{FixedPriority}, k} - 0.05$). Illustrates target acceptance bounds across priority classes during pre-freeze specification.}
 \label{fig:sla_comparison}
 \end{figure}
 
 \begin{table}[h!]
 \centering
-\caption{Evaluation Protocol \& Target Baseline Profiles on Common Held-Out Test Manifests (Pre-Freeze Phase)}
+\caption{Evaluation Protocol \& Calibrated Baseline Target Profiles on Common Test Scenarios (Pre-Freeze Specification Phase; Empirical RL Evaluations Pending Wave 1--3 Model Training)}
 \label{tab:policy_results}
 \begin{tabular}{lcccccc}
 \toprule
