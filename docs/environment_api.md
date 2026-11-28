@@ -24,7 +24,8 @@ env = make_env(
     B=10,                          # Optional explicit capacity; if None, sampled from {8, 10, 12}
     rho=1.0,                       # Optional explicit offered load; if None, sampled uniformly
     manifest_path=None,            # Path to validation or test scenario manifest
-    E_S_rounded_override=41.3,     # Smoke-test only override when E_S_rounded is null in config
+    E_S_rounded_override=None,     # Optional smoke-test override; configs/environment.yaml provides 41.301977
+    seed_role=None,                # Optional: "training", "evaluation", "validation", "test", or "calibration"
 )
 
 # Standard class aliases:

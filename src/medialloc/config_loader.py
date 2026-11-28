@@ -429,6 +429,8 @@ class ScenariosConfig:
 
     validation_manifest_path: Path
     test_manifest_path: Path
+    calibration_seed_min: int = 300000
+    calibration_seed_max: int = 399999
 
 
 def load_scenarios_config(path: Path | None = None) -> ScenariosConfig:
@@ -461,29 +463,37 @@ def load_scenarios_config(path: Path | None = None) -> ScenariosConfig:
     exp_B_min = _require_positive_float(data, "exp_B_rho_min", resolved)
     exp_B_max = _require_positive_float(data, "exp_B_rho_max", resolved)
 
-    # Seed ranges — validate disjointness
+    # Seed ranges — validate ordering & pairwise disjointness across all 4 tiers
     tr_min = _require_nonneg_int(data, "training_seed_min", resolved)
     tr_max = _require_nonneg_int(data, "training_seed_max", resolved)
     val_min = _require_nonneg_int(data, "validation_seed_min", resolved)
     val_max = _require_nonneg_int(data, "validation_seed_max", resolved)
     test_min = _require_nonneg_int(data, "test_seed_min", resolved)
     test_max = _require_nonneg_int(data, "test_seed_max", resolved)
+    cal_min = _require_nonneg_int(data, "calibration_seed_min", resolved)
+    cal_max = _require_nonneg_int(data, "calibration_seed_max", resolved)
+
+    tiers = [
+        ("training", tr_min, tr_max),
+        ("validation", val_min, val_max),
+        ("test", test_min, test_max),
+        ("calibration", cal_min, cal_max),
+    ]
+    for t_name, t_lo, t_hi in tiers:
+        if t_lo > t_hi:
+            raise ConfigError(f"{t_name} seed min ({t_lo}) must be <= max ({t_hi}).")
 
     def _ranges_overlap(a_min: int, a_max: int, b_min: int, b_max: int) -> bool:
         return a_min <= b_max and b_min <= a_max
 
-    if _ranges_overlap(tr_min, tr_max, val_min, val_max):
-        raise ConfigError(
-            f"training seed range [{tr_min},{tr_max}] overlaps validation [{val_min},{val_max}]."
-        )
-    if _ranges_overlap(tr_min, tr_max, test_min, test_max):
-        raise ConfigError(
-            f"training seed range [{tr_min},{tr_max}] overlaps test [{test_min},{test_max}]."
-        )
-    if _ranges_overlap(val_min, val_max, test_min, test_max):
-        raise ConfigError(
-            f"validation seed range [{val_min},{val_max}] overlaps test [{test_min},{test_max}]."
-        )
+    for i in range(len(tiers)):
+        for j in range(i + 1, len(tiers)):
+            n1, lo1, hi1 = tiers[i]
+            n2, lo2, hi2 = tiers[j]
+            if _ranges_overlap(lo1, hi1, lo2, hi2):
+                raise ConfigError(
+                    f"{n1} seed range [{lo1},{hi1}] overlaps {n2} [{lo2},{hi2}]."
+                )
 
     val_manifest_raw = _require(data, "validation_manifest_path", resolved)
     test_manifest_raw = _require(data, "test_manifest_path", resolved)
@@ -502,6 +512,8 @@ def load_scenarios_config(path: Path | None = None) -> ScenariosConfig:
         test_seed_max=test_max,
         validation_manifest_path=Path(val_manifest_raw),
         test_manifest_path=Path(test_manifest_raw),
+        calibration_seed_min=cal_min,
+        calibration_seed_max=cal_max,
     )
 
 

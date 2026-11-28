@@ -65,6 +65,18 @@
 
 ---
 
+### Request 1.7: Calibration Seed Tier (`[300000, 399999]`), `E_S_rounded: 41.301977` & Permanent M2 Regression Tests
+- **Date:** 2026-11-28
+- **Target:** Member 2 (`src/medialloc/evaluation/calibrate.py`, `tests/`)
+- **Status:** **IMPLEMENTED BY MEMBER 1 (`feat/env`); COORDINATION PENDING M2**
+- **Resolution:**
+  - `configs/scenarios.yaml` and `ScenariosConfig` now enforce 4-tier disjoint seed ranges: `training [0, 99999]`, `validation [100000, 199999]`, `test [200000, 299999]`, and `calibration [300000, 399999]`.
+  - `ICUEnvironment` supports `seed_role="calibration"`, rejects reserved estimator seed `340001` across all episode-seed and manifest paths, and enforces role-specific manifest seed ranges.
+  - `configs/environment.yaml` sets `E_S_rounded: 41.301977` (M2 empirical estimate, N=1,000,000, estimator seed `340001`); hazard parameters remain at README starting values pending M2's hazard calibration and `freeze_record.json`.
+  - **Test Coordination:** Member 1's scratch regression coverage (`scratch/test_calibration_seed_tier.py`, `scratch/test_p0_ledger_metrics.py`, `scratch/test_action_validation_regression.py`, `scratch/test_burnin_timestamp_regression.py`, `scratch/test_wait_hour_regression.py`) should be migrated into M2-owned `tests/` upon branch integration.
+
+---
+
 ### Request 6: Exclusion of Carryover Patients from Metrics
 - **Date:** 2026-11-27
 - **Target:** Member 5 (`src/medialloc/metrics.py`)
