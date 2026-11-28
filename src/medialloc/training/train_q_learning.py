@@ -148,6 +148,7 @@ def train_q_learning(
     excluded = (
         collect_manifest_seeds(train_cfg.validation_manifest_path, train_cfg.test_manifest_path)
         | collect_calibration_seeds(train_cfg.freeze_record_path, train_cfg.calibration_report_path)
+        | {340_001}
     )
     seed_stream = EpisodeSeedStream(
         training_run_seed=train_cfg.training_run_seed,
@@ -183,6 +184,7 @@ def train_q_learning(
     best_model_path = out_dir / f"{run_stem}_best.npz"
     final_model_path = out_dir / f"{run_stem}.npz"
 
+    val_seed_role = "validation" if val_eval_manifest_path is not None else None
     fp_val_summary: dict[str, Any] | None = None
     fp_sla: dict[str, float] | None = None
     if val_scenarios:
@@ -191,6 +193,7 @@ def train_q_learning(
             scenarios=val_scenarios,
             reward_id=train_cfg.reward_id,
             manifest_path=val_eval_manifest_path,
+            seed_role=val_seed_role,
         )
         if fp_val_summary.get("cohort_metrics_available"):
             fp_sla = dict(fp_val_summary["pooled_sla_adherence_pct"])
@@ -273,6 +276,7 @@ def train_q_learning(
                     scenarios=val_scenarios,
                     reward_id=train_cfg.reward_id,
                     manifest_path=val_eval_manifest_path,
+                    seed_role=val_seed_role,
                 )
                 val_diag: dict[str, Any] = {
                     "episode": ep_idx,

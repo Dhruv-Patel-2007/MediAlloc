@@ -204,6 +204,7 @@ def evaluate_q_learning_scenarios(
     *,
     reward_id: str = "R1",
     manifest_path: str | Path | None = None,
+    seed_role: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate a capacity-aware policy across scenarios with a single reset per episode.
 
@@ -239,9 +240,20 @@ def evaluate_q_learning_scenarios(
             )
 
         if manifest_path is not None:
-            env = call_env_factory(env_factory, reward_id=ep_reward_id, manifest_path=manifest_path)
+            env = call_env_factory(
+                env_factory,
+                reward_id=ep_reward_id,
+                manifest_path=manifest_path,
+                seed_role=seed_role,
+            )
         else:
-            env = call_env_factory(env_factory, B=bed_capacity, rho=rho, reward_id=ep_reward_id)
+            env = call_env_factory(
+                env_factory,
+                B=bed_capacity,
+                rho=rho,
+                reward_id=ep_reward_id,
+                seed_role=seed_role,
+            )
 
         try:
             def _policy_fn(obs: np.ndarray, mask: np.ndarray, e: gym.Env = env) -> int:
@@ -313,6 +325,7 @@ def evaluate_fixed_priority_baseline(
     *,
     reward_id: str = "R1",
     manifest_path: str | Path | None = None,
+    seed_role: str | None = None,
 ) -> dict[str, Any]:
     """Evaluate Member 2's Fixed Priority baseline on identical scenarios for SLA guardrails."""
     return evaluate_q_learning_scenarios(
@@ -321,6 +334,7 @@ def evaluate_fixed_priority_baseline(
         scenarios=scenarios,
         reward_id=reward_id,
         manifest_path=manifest_path,
+        seed_role=seed_role,
     )
 
 
@@ -334,9 +348,26 @@ def evaluate_q_learning(
     use_fallback: bool = True,
     require_training_complete: bool = False,
     E_S_rounded_override: float | None = None,
+    seed_role: str | None = None,
     output_json: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Load a Q-Learning checkpoint and run zero-retraining deterministic evaluation."""
+    """Load a Q-Learning checkpoint and run zero-retraining deterministic evaluation.
+
+    Official unseen-seed evaluation must use `manifest_path` (for example,
+    `data/scenario_manifests/test_manifest.json` or `validation_manifest.json`)
+    so `ICUEnvironment` operates in manifest evaluation/test mode. Calling with
+    bare `unseen_seeds` and no `manifest_path` is rejected early to prevent
+    routing evaluation/test seeds into a training-role environment.
+    """
+    if scenarios is None and manifest_path is None and unseen_seeds is not None:
+        raise ValueError(
+            "Direct `unseen_seeds` evaluation without `manifest_path` is incompatible "
+            "with ICUEnvironment's seed_role contract (without a manifest, "
+            "ICUEnvironment defaults to seed_role='training' and rejects evaluation/test "
+            "seeds outside [0, 99999]). Provide `manifest_path` (e.g., "
+            "'data/scenario_manifests/test_manifest.json') or explicit `scenarios`."
+        )
+
     target = Path(checkpoint_path)
     metadata = load_metadata(target, require_training_complete=require_training_complete)
     if metadata.algorithm != "q_learning":
@@ -353,7 +384,32 @@ def evaluate_q_learning(
     agent = QLearningAgent.load(model_file)
     agent.reset_inference_stats()
 
-    scenario_list = resolve_eval_scenarios(scenarios, manifest_path, unseen_seeds)
+    if scenarios is not None:
+        scenario_list = resolve_eval_scenarios(scenarios, manifest_path, None)
+    elif manifest_path is not None:
+        manifest_scenarios = resolve_eval_scenarios(None, manifest_path, None)
+        if unseen_seeds is not None:
+            requested = [int(s) for s in unseen_seeds]
+            by_seed = {
+                int(sc.get("seed", sc.get("scenario_seed"))): sc
+                for sc in manifest_scenarios
+                if isinstance(sc, dict)
+            }
+            missing = [s for s in requested if s not in by_seed]
+            if missing:
+                raise ValueError(
+                    f"Requested seeds {missing} were not found in manifest {manifest_path}."
+                )
+            scenario_list = [by_seed[s] for s in requested]
+        else:
+            scenario_list = manifest_scenarios
+    else:
+        scenario_list = resolve_eval_scenarios(None, None, unseen_seeds)
+
+    effective_seed_role = seed_role
+    if effective_seed_role is None and manifest_path is not None:
+        effective_seed_role = "evaluation"
+
     factory = resolve_env_factory(
         env_factory,
         reward_id=metadata.reward_id,
@@ -368,6 +424,7 @@ def evaluate_q_learning(
         scenarios=scenario_list,
         reward_id=metadata.reward_id,
         manifest_path=manifest_path,
+        seed_role=effective_seed_role,
     )
     summary["algorithm"] = "q_learning"
     summary["use_fallback"] = bool(use_fallback)
@@ -384,8 +441,22 @@ def evaluate_q_learning(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate a trained MediAlloc Q-Learning checkpoint.")
     parser.add_argument("--checkpoint", required=True, help="Path to Q-Learning .npz or metadata.json.")
-    parser.add_argument("--manifest", help="Path to validation/test scenario manifest JSON.")
-    parser.add_argument("--seeds", type=int, nargs="+", help="Unseen integer seeds to test.")
+    parser.add_argument(
+        "--manifest",
+        help="Path to validation/test scenario manifest JSON (required for official unseen-seed evaluation).",
+    )
+    parser.add_argument(
+        "--seeds",
+        type=int,
+        nargs="+",
+        help="Optional subset of scenario seeds to evaluate from --manifest.",
+    )
+    parser.add_argument(
+        "--seed-role",
+        choices=["evaluation", "validation", "test"],
+        default=None,
+        help="Explicit ICUEnvironment seed_role when evaluating a manifest.",
+    )
     parser.add_argument("--no-fallback", action="store_true", help="Disable Fixed Priority fallback ablation.")
     parser.add_argument("--require-complete", action="store_true")
     parser.add_argument("--e-s-rounded-override", type=float, default=None, help="Smoke-test only E[S_rounded] override.")
@@ -399,6 +470,7 @@ def main() -> None:
         use_fallback=not args.no_fallback,
         require_training_complete=args.require_complete,
         E_S_rounded_override=args.e_s_rounded_override,
+        seed_role=args.seed_role,
         output_json=args.out,
     )
     print(json.dumps({k: v for k, v in result.items() if k != "episodes"}, indent=2))
