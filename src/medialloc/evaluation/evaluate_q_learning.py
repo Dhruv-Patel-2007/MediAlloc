@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Sequence
 
 import gymnasium as gym
 import numpy as np
@@ -38,6 +38,91 @@ def _extract_episode_patients(env: gym.Env) -> list[Any] | None:
         elif isinstance(val, (list, tuple)):
             return list(val)
     return None
+
+
+def _extract_hourly_occupancies(env: gym.Env) -> list[int] | None:
+    """Return 336-hour occupancy history if exposed by the environment (M1 0a5b891)."""
+    target = getattr(env, "unwrapped", env)
+    val = getattr(target, "hourly_occupancies", None)
+    if callable(val):
+        occ = val()
+        return list(occ) if occ is not None else None
+    if isinstance(val, (list, tuple)):
+        return list(val)
+    return None
+
+
+def compute_pooled_bed_utilization(
+    scenario_occupancies: Sequence[tuple[Sequence[int] | None, int | None]],
+    *,
+    measured_hours: int = 336,
+) -> dict[str, Any]:
+    """Compute pooled bed utilization percentage across scenarios.
+
+    Formula:
+        U_pooled = (sum_i sum_{t=1..336} O_{i,t}) / (sum_i 336 * B_i) * 100
+    """
+    if not scenario_occupancies:
+        return {
+            "available": False,
+            "pooled_bed_utilization_pct": None,
+            "reason": "no_scenarios",
+        }
+
+    total_occupied_bed_hours = 0
+    total_available_bed_hours = 0
+
+    for idx, (occupancies, bed_capacity) in enumerate(scenario_occupancies):
+        if occupancies is None:
+            return {
+                "available": False,
+                "pooled_bed_utilization_pct": None,
+                "reason": "missing_hourly_occupancies",
+            }
+        if (
+            bed_capacity is None
+            or type(bed_capacity) is bool
+            or not isinstance(bed_capacity, (int, np.integer))
+            or int(bed_capacity) <= 0
+        ):
+            return {
+                "available": False,
+                "pooled_bed_utilization_pct": None,
+                "reason": "invalid_or_missing_bed_capacity",
+            }
+
+        b_cap = int(bed_capacity)
+        if len(occupancies) != measured_hours:
+            raise ValueError(
+                f"Scenario {idx} expected {measured_hours} hourly_occupancies, got {len(occupancies)}."
+            )
+
+        for hour_idx, occ in enumerate(occupancies):
+            if type(occ) is bool or not isinstance(occ, (int, np.integer)):
+                raise ValueError(
+                    f"Scenario {idx} hour {hour_idx} occupancy must be an integer, got {occ!r}."
+                )
+            occ_int = int(occ)
+            if occ_int < 0 or occ_int > b_cap:
+                raise ValueError(
+                    f"Scenario {idx} hour {hour_idx} occupancy {occ_int} out of bounds [0, {b_cap}]."
+                )
+            total_occupied_bed_hours += occ_int
+
+        total_available_bed_hours += measured_hours * b_cap
+
+    pooled_pct = (
+        100.0 * float(total_occupied_bed_hours) / float(total_available_bed_hours)
+        if total_available_bed_hours > 0
+        else 0.0
+    )
+    return {
+        "available": True,
+        "pooled_bed_utilization_pct": pooled_pct,
+        "total_occupied_bed_hours": total_occupied_bed_hours,
+        "total_available_bed_hours": total_available_bed_hours,
+        "reason": None,
+    }
 
 
 def _pool_cohort_counts(episode_patients_list: list[list[Any]]) -> dict[str, Any]:
@@ -127,6 +212,7 @@ def evaluate_q_learning_scenarios(
     """
     records: list[dict[str, Any]] = []
     episode_patients_list: list[list[Any]] = []
+    scenario_occupancies: list[tuple[list[int] | None, int | None]] = []
     all_have_patient_ledger = True
 
     for item in scenarios:
@@ -170,6 +256,13 @@ def evaluate_q_learning_scenarios(
                 all_have_patient_ledger = False
             else:
                 episode_patients_list.append(ep_patients)
+            ep_b = getattr(env.unwrapped, "B", bed_capacity)
+            ep_b_int = (
+                int(ep_b)
+                if ep_b is not None and type(ep_b) is not bool and isinstance(ep_b, (int, np.integer))
+                else None
+            )
+            scenario_occupancies.append((_extract_hourly_occupancies(env), ep_b_int))
         finally:
             env.close()
 
@@ -188,6 +281,15 @@ def evaluate_q_learning_scenarios(
         "cohort_metrics_available": False,
         "episodes": records,
     }
+
+    util_result = compute_pooled_bed_utilization(scenario_occupancies, measured_hours=336)
+    aggregate["bed_utilization_available"] = util_result["available"]
+    aggregate["pooled_bed_utilization_pct"] = util_result["pooled_bed_utilization_pct"]
+    if util_result["available"]:
+        aggregate["total_occupied_bed_hours"] = util_result["total_occupied_bed_hours"]
+        aggregate["total_available_bed_hours"] = util_result["total_available_bed_hours"]
+    else:
+        aggregate["bed_utilization_unavailable_reason"] = util_result["reason"]
 
     if all_have_patient_ledger and episode_patients_list:
         try:
