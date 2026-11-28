@@ -26,6 +26,8 @@ from medialloc.metrics import (
     calculate_adverse_rates,
     filter_measured_cohort,
     compute_cohort_metrics,
+    compute_pooled_cohort_metrics,
+    compute_pooled_bed_utilization,
 )
 
 
@@ -178,3 +180,50 @@ def test_compute_cohort_metrics_consolidation():
     assert result["bed_utilization_pct"] == 90.0
     assert "sla_adherence_pct" in result
     assert "wait_times_hours" in result
+
+
+def test_compute_pooled_cohort_metrics():
+    """
+    Test pooling cohort metrics across multiple scenarios (avoiding percent averaging).
+    Scenario 1: 2 arrivals, 1 adverse Critical (w=3).
+    Scenario 2: 1 arrival, 0 adverse Standard (w=1).
+    Total measured arrivals = 3. Total weighted adverse = 3 * 1 = 3.
+    Pooled WAR = 3 / 3 = 1.0.
+    """
+    sc1 = [
+        {"patient_class": 0, "arrival_hour": 10, "has_deteriorated": True, "waiting_time": 3.0},
+        {"patient_class": 1, "arrival_hour": 20, "is_admitted": True, "waiting_time": 1.0},
+    ]
+    sc2 = [
+        {"patient_class": 2, "arrival_hour": 50, "is_admitted": True, "waiting_time": 2.0},
+        # Carryover patient (must be filtered out)
+        {"patient_class": 0, "arrival_hour": -5, "is_admitted": True, "waiting_time": 2.0},
+    ]
+
+    pooled = compute_pooled_cohort_metrics([sc1, sc2])
+    assert pooled["n_measured_arrivals"] == 3
+    assert abs(pooled["pooled_war"] - 1.0) < 1e-6
+    assert "pooled_sla_adherence_pct" in pooled
+    assert "pooled_wait_times_hours" in pooled
+    assert "cohort_counts" in pooled
+
+
+def test_compute_pooled_bed_utilization():
+    """
+    Test compute_pooled_bed_utilization across scenarios.
+    Formula: U_pooled = sum(O_{i,t}) / sum(336 * B_i) * 100
+    """
+    # 2 scenarios, each with 336 hours
+    # Scenario 1: B=10, occupancy 8 for all 336 hours -> 8 * 336 = 2688 occupied bed-hours
+    # Scenario 2: B=12, occupancy 10 for all 336 hours -> 10 * 336 = 3360 occupied bed-hours
+    # Total occupied = 2688 + 3360 = 6048
+    # Total available = 336 * 10 + 336 * 12 = 3360 + 4032 = 7392
+    # Utilization = 6048 / 7392 * 100 = 81.8182%
+    occ1 = [8] * 336
+    occ2 = [10] * 336
+
+    res = compute_pooled_bed_utilization([(occ1, 10), (occ2, 12)], measured_hours=336)
+    assert res["available"] is True
+    assert abs(res["pooled_bed_utilization_pct"] - 81.8182) < 1e-3
+    assert res["total_occupied_bed_hours"] == 6048
+    assert res["total_available_bed_hours"] == 7392

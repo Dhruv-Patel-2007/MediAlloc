@@ -363,100 +363,174 @@ def render_simulation_setup():
 def render_live_replay():
     st.markdown("<h2 class='section-header'>⏱️ Live / Replay Simulation</h2>",
                 unsafe_allow_html=True)
-    st.caption("Simulate hourly progression over the 336-hour evaluation window.")
+    st.caption("Inspect ICU state trajectories, bed occupancies, and queues over 336-hour evaluation horizons.")
+
+    exec_mode = st.radio(
+        "Execution Mode",
+        [
+            "Interactive Demonstration (Synthetic Mock Trajectory)",
+            "Live Gymnasium Environment (Direct Step)",
+        ],
+        horizontal=True,
+    )
 
     total_hours = 336
 
-    # Controls
-    col_ctrl1, col_ctrl2, col_ctrl3 = st.columns([2, 1, 1])
-    with col_ctrl1:
-        step = st.slider("Current Hour", min_value=0, max_value=total_hours, value=168, step=1)
-    with col_ctrl2:
-        policy_sel = st.selectbox(
-            "Policy",
-            ["MaskablePPO", "DQN", "Q-Learning", "Fixed Priority", "FCFS", "Random-Valid"],
-            key="replay_policy",
-        )
-    with col_ctrl3:
-        seed_sel = st.number_input("Seed", min_value=0, max_value=9999, value=42, key="replay_seed")
-
-    # Deterministic fake state derived from step + seed
-    rng = random.Random(int(seed_sel) + step)
-    capacity = 10
-    occupied = min(capacity, max(0, rng.randint(6, 10)))
-    free = capacity - occupied
-    q_crit = rng.randint(0, 2)
-    q_urg  = rng.randint(0, 4)
-    q_std  = rng.randint(0, 6)
-    admitted_this_step = rng.randint(0, 1)
-    discharged_this_step = rng.randint(0, 2)
-
-    # Progress bar
-    pct = step / total_hours
-    st.progress(pct, text=f"Episode progress: {step} / {total_hours} h ({pct*100:.1f} %)")
-
-    st.markdown("---")
-
-    # Metrics row
-    m1, m2, m3, m4, m5 = st.columns(5)
-    m1.metric("🕐 Hour", f"{step} / {total_hours}")
-    m2.metric("🛏️ Occupied Beds", f"{occupied} / {capacity}", delta=f"{free} Free")
-    m3.metric("🔴 Critical Queue", str(q_crit),
-              delta=f"-{admitted_this_step} Admitted" if admitted_this_step else None)
-    m4.metric("🟠 Urgent Queue", str(q_urg))
-    m5.metric("🟢 Standard Queue", str(q_std))
-
-    st.markdown("---")
-
-    # Queue visualization
-    st.markdown("#### Queue Status")
-    cq1, cq2, cq3 = st.columns(3)
-    with cq1:
-        st.markdown(
-            f"<div style='background:#3b0a0a; border:1px solid #e53935; border-radius:8px; padding:14px; text-align:center'>"
-            f"<span class='badge-critical'>CRITICAL</span><br>"
-            f"<span style='font-size:2.2rem; font-weight:700; color:#ef9a9a'>{q_crit}</span><br>"
-            f"<span style='color:#ef9a9a; font-size:0.8rem'>SLA ≤ 2 h</span>"
-            f"</div>",
-            unsafe_allow_html=True,
-        )
-    with cq2:
-        st.markdown(
-            f"<div style='background:#3b1f00; border:1px solid #fb8c00; border-radius:8px; padding:14px; text-align:center'>"
-            f"<span class='badge-urgent'>URGENT</span><br>"
-            f"<span style='font-size:2.2rem; font-weight:700; color:#ffcc80'>{q_urg}</span><br>"
-            f"<span style='color:#ffcc80; font-size:0.8rem'>SLA ≤ 6 h</span>"
-            f"</div>",
-            unsafe_allow_html=True,
-        )
-    with cq3:
-        st.markdown(
-            f"<div style='background:#0a2a0a; border:1px solid #43a047; border-radius:8px; padding:14px; text-align:center'>"
-            f"<span class='badge-standard'>STANDARD</span><br>"
-            f"<span style='font-size:2.2rem; font-weight:700; color:#a5d6a7'>{q_std}</span><br>"
-            f"<span style='color:#a5d6a7; font-size:0.8rem'>SLA ≤ 12 h</span>"
-            f"</div>",
-            unsafe_allow_html=True,
+    if exec_mode == "Interactive Demonstration (Synthetic Mock Trajectory)":
+        st.warning(
+            "⚠️ **Demonstration Mode Notice:** Currently displaying synthetic mock trajectory states for "
+            "UI validation and layout inspection. To step through actual Gymnasium transitions, select "
+            "**'Live Gymnasium Environment (Direct Step)'** above."
         )
 
-    # Bed grid
-    st.markdown("---")
-    st.markdown("#### Bed Occupancy Grid")
-    bed_html = ""
-    for b in range(capacity):
-        color = "#1565c0" if b < occupied else "#1b5e20"
-        icon  = "🛏️" if b < occupied else "✅"
-        bed_html += (
-            f"<div style='display:inline-block; background:{color}; border-radius:8px; "
-            f"padding:8px 14px; margin:4px; font-size:0.85rem; color:#fff'>"
-            f"{icon} Bed {b+1}</div>"
-        )
-    st.markdown(f"<div>{bed_html}</div>", unsafe_allow_html=True)
+        col_ctrl1, col_ctrl2, col_ctrl3 = st.columns([2, 1, 1])
+        with col_ctrl1:
+            step = st.slider("Current Simulated Hour (Mock)", min_value=0, max_value=total_hours, value=168, step=1)
+        with col_ctrl2:
+            policy_sel = st.selectbox(
+                "Policy",
+                ["MaskablePPO", "DQN", "Q-Learning", "Fixed Priority", "FCFS", "Random-Valid"],
+                key="replay_policy",
+            )
+        with col_ctrl3:
+            seed_sel = st.number_input("Seed", min_value=0, max_value=9999, value=42, key="replay_seed")
 
-    st.info(
-        "ℹ️ Replay values are deterministically computed from the selected hour and seed. "
-        "Connect a live environment object to get real simulation data."
-    )
+        rng = random.Random(int(seed_sel) + step)
+        capacity = 10
+        occupied = min(capacity, max(0, rng.randint(6, 10)))
+        free = capacity - occupied
+        q_crit = rng.randint(0, 2)
+        q_urg  = rng.randint(0, 4)
+        q_std  = rng.randint(0, 6)
+        admitted_this_step = rng.randint(0, 1)
+
+        pct = step / total_hours
+        st.progress(pct, text=f"Episode progress: {step} / {total_hours} h ({pct*100:.1f} %)")
+
+        st.markdown("---")
+
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("🕐 Hour (Mock)", f"{step} / {total_hours}")
+        m2.metric("🛏️ Occupied Beds", f"{occupied} / {capacity}", delta=f"{free} Free")
+        m3.metric("🔴 Critical Queue", str(q_crit),
+                  delta=f"-{admitted_this_step} Admitted" if admitted_this_step else None)
+        m4.metric("🟠 Urgent Queue", str(q_urg))
+        m5.metric("🟢 Standard Queue", str(q_std))
+
+        st.markdown("---")
+        st.markdown("#### Queue Status (Mock)")
+        cq1, cq2, cq3 = st.columns(3)
+        with cq1:
+            st.markdown(
+                f"<div style='background:#3b0a0a; border:1px solid #e53935; border-radius:8px; padding:14px; text-align:center'>"
+                f"<span class='badge-critical'>CRITICAL</span><br>"
+                f"<span style='font-size:2.2rem; font-weight:700; color:#ef9a9a'>{q_crit}</span><br>"
+                f"<span style='color:#ef9a9a; font-size:0.8rem'>SLA ≤ 2 h</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        with cq2:
+            st.markdown(
+                f"<div style='background:#3b1f00; border:1px solid #fb8c00; border-radius:8px; padding:14px; text-align:center'>"
+                f"<span class='badge-urgent'>URGENT</span><br>"
+                f"<span style='font-size:2.2rem; font-weight:700; color:#ffcc80'>{q_urg}</span><br>"
+                f"<span style='color:#ffcc80; font-size:0.8rem'>SLA ≤ 6 h</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        with cq3:
+            st.markdown(
+                f"<div style='background:#0a2a0a; border:1px solid #43a047; border-radius:8px; padding:14px; text-align:center'>"
+                f"<span class='badge-standard'>STANDARD</span><br>"
+                f"<span style='font-size:2.2rem; font-weight:700; color:#a5d6a7'>{q_std}</span><br>"
+                f"<span style='color:#a5d6a7; font-size:0.8rem'>SLA ≤ 12 h</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+
+        st.markdown("---")
+        st.markdown("#### Bed Occupancy Grid (Mock)")
+        bed_html = ""
+        for b in range(capacity):
+            color = "#1565c0" if b < occupied else "#1b5e20"
+            icon  = "🛏️" if b < occupied else "✅"
+            bed_html += (
+                f"<div style='display:inline-block; background:{color}; border-radius:8px; "
+                f"padding:8px 14px; margin:4px; font-size:0.85rem; color:#fff'>"
+                f"{icon} Bed {b+1}</div>"
+            )
+        st.markdown(f"<div>{bed_html}</div>", unsafe_allow_html=True)
+
+    else:
+        st.success("🟢 **Live Gymnasium Environment Mode:** Interacting directly with `medialloc.environment.ICUEnvironment`.")
+        try:
+            from medialloc.environment import ICUEnvironment
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                live_cap = st.selectbox("ICU Bed Capacity (B)", [8, 9, 10, 11, 12], index=2, key="live_cap")
+            with c2:
+                live_rho = st.slider("Offered Load (ρ)", 0.5, 1.3, 1.0, 0.05, key="live_rho")
+            with c3:
+                live_seed = st.number_input("Scenario Seed", 0, 999999, 100001, key="live_seed")
+
+            if "live_env" not in st.session_state:
+                st.session_state.live_env = None
+                st.session_state.live_info = None
+                st.session_state.live_step = 0
+
+            col_btn1, col_btn2 = st.columns(2)
+            with col_btn1:
+                if st.button("🔄 Initialize / Reset Environment"):
+                    env = ICUEnvironment(bed_capacity=live_cap, workload_rho=live_rho, scenario_seed=live_seed)
+                    obs, info = env.reset(seed=live_seed)
+                    st.session_state.live_env = env
+                    st.session_state.live_info = info
+                    st.session_state.live_step = 0
+                    st.rerun()
+
+            if st.session_state.live_env is not None and st.session_state.live_info is not None:
+                info = st.session_state.live_info
+                current_hour = info.get("hour", st.session_state.live_step)
+                free_beds = info.get("free_beds", 0)
+                occ_beds = info.get("occupied_beds", 0)
+                q_counts = info.get("queue_counts", {0: 0, 1: 0, 2: 0})
+
+                lm1, lm2, lm3, lm4, lm5 = st.columns(5)
+                lm1.metric("🕐 Measured Hour", f"{current_hour} / 336")
+                lm2.metric("🛏️ Occupied Beds", f"{occ_beds} / {live_cap}", delta=f"{free_beds} Free")
+                lm3.metric("🔴 Critical Queue", str(q_counts.get(0, 0)))
+                lm4.metric("🟠 Urgent Queue", str(q_counts.get(1, 0)))
+                lm5.metric("🟢 Standard Queue", str(q_counts.get(2, 0)))
+
+                mask = info.get("action_mask", [False, False, False, True])
+                act_col1, act_col2, act_col3, act_col4 = st.columns(4)
+                with act_col1:
+                    btn_c = st.button("Admit Critical (0)", disabled=not mask[0])
+                with act_col2:
+                    btn_u = st.button("Admit Urgent (1)", disabled=not mask[1])
+                with act_col3:
+                    btn_s = st.button("Admit Standard (2)", disabled=not mask[2])
+                with act_col4:
+                    btn_w = st.button("WAIT / Advance Hour (3)", disabled=not mask[3])
+
+                chosen_act = None
+                if btn_c: chosen_act = 0
+                elif btn_u: chosen_act = 1
+                elif btn_s: chosen_act = 2
+                elif btn_w: chosen_act = 3
+
+                if chosen_act is not None:
+                    obs, r, term, trunc, new_info = st.session_state.live_env.step(chosen_act)
+                    st.session_state.live_info = new_info
+                    st.session_state.live_step += 1
+                    st.rerun()
+            else:
+                st.info("Click **'Initialize / Reset Environment'** to start a live simulation episode.")
+        except Exception as e:
+            st.warning(
+                f"⚠️ Live environment module could not be initialized directly: `{e}`. "
+                "Ensure Member 1's `ICUEnvironment` is merged or run in Demonstration Mode."
+            )
 
 
 # ─── Page 4 ──────────────────────────────────────────────────────────────────
@@ -776,24 +850,53 @@ def render_methodology_limitations():
     st.markdown("---")
 
     # Observation vector
-    st.subheader("🔭 Observation Vector (v1.1) — 13 Dimensions")
+    st.subheader("🔭 Observation Vector (v1.1) — 13 Dimensions (M1 observations.py)")
     obs_df = pd.DataFrame({
         "Index": list(range(13)),
         "Feature": [
-            "beds_free / B", "queue_critical", "queue_urgent", "queue_standard",
-            "age_crit_max (h)", "age_urg_max (h)", "age_std_max (h)",
-            "sla_breach_crit (flag)", "sla_breach_urg (flag)", "sla_breach_std (flag)",
-            "offered_load ρ", "hour_of_episode / 336", "bed_utilisation",
+            "Free Bed Ratio",
+            "Occupied Bed Ratio",
+            "Norm. Critical Queue",
+            "Norm. Urgent Queue",
+            "Norm. Standard Queue",
+            "Critical Max Wait Ratio",
+            "Urgent Max Wait Ratio",
+            "Standard Max Wait Ratio",
+            "Critical Mean Wait Ratio",
+            "Urgent Mean Wait Ratio",
+            "Standard Mean Wait Ratio",
+            "Mean Elapsed Bed Progress",
+            "24h Arrival Proxy",
         ],
-        "Description": [
-            "Fraction of free beds", "Count of critical patients in queue",
-            "Count of urgent patients in queue", "Count of standard patients in queue",
-            "Max waiting age in critical queue", "Max waiting age in urgent queue",
-            "Max waiting age in standard queue",
-            "Any critical patient past SLA threshold", "Any urgent patient past SLA threshold",
-            "Any standard patient past SLA threshold",
-            "Current offered load (may vary by experiment)", "Normalised episode time",
-            "In-bed patients / B",
+        "Formula / Definition": [
+            "b_free / B in [0, 1]",
+            "N_occupied / B in [0, 1]",
+            "min(1.0, q_Critical / q_norm) with q_norm = 10",
+            "min(1.0, q_Urgent / q_norm) with q_norm = 10",
+            "min(1.0, q_Standard / q_norm) with q_norm = 10",
+            "min(3.0, w_max,C / T_SLA,C) with T_SLA,C = 2 h",
+            "min(3.0, w_max,U / T_SLA,U) with T_SLA,U = 6 h",
+            "min(3.0, w_max,S / T_SLA,S) with T_SLA,S = 12 h",
+            "min(3.0, w_mean,C / T_SLA,C) with T_SLA,C = 2 h",
+            "min(3.0, w_mean,U / T_SLA,U) with T_SLA,U = 6 h",
+            "min(3.0, w_mean,S / T_SLA,S) with T_SLA,S = 12 h",
+            "(1 / N_occupied) sum_i min(1.0, e_i / mu_k_i)",
+            "min(1.0, arrivals_last_24h / B)",
+        ],
+        "Bounded Range": [
+            "[0.0, 1.0]",
+            "[0.0, 1.0]",
+            "[0.0, 1.0]",
+            "[0.0, 1.0]",
+            "[0.0, 1.0]",
+            "[0.0, 3.0]",
+            "[0.0, 3.0]",
+            "[0.0, 3.0]",
+            "[0.0, 3.0]",
+            "[0.0, 3.0]",
+            "[0.0, 3.0]",
+            "[0.0, 1.0]",
+            "[0.0, 1.0]",
         ],
     })
     st.dataframe(obs_df, use_container_width=True, hide_index=True)

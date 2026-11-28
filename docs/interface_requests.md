@@ -35,10 +35,25 @@ The metrics library has been fully implemented and verified in `src/medialloc/me
 ---
 
 ## 3. Test Verification
-All 6 independent unit tests in `tests/test_metrics.py` have passed with hand-checked arithmetic:
+All 8 independent unit tests in `tests/test_metrics.py` have passed with hand-checked arithmetic:
 1. `test_war_with_hand_checked_numbers`: Verified against $\text{WAR} = 0.80$.
 2. `test_burn_in_carryover_exclusion`: Verified carryover exclusion.
 3. `test_sla_right_censoring`: Verified right-censored exclusion and $\text{SLA} = 25.0\%$.
 4. `test_wait_times_proposal_a`: Verified Proposal A calculations.
 5. `test_sla_feasibility_guardrail`: Verified 5 pp margin enforcement.
 6. `test_compute_cohort_metrics_consolidation`: Verified end-to-end cohort dictionary.
+7. `test_compute_pooled_cohort_metrics`: Verified pooled multi-scenario cohort aggregation.
+8. `test_compute_pooled_bed_utilization`: Verified exact pooled bed utilization $U_{\text{pooled}}$.
+
+---
+
+## 4. Response to Member 1 Cross-Branch Integration Review (2026-11-28)
+
+| Issue | Description | Resolution in `feat/eval-dashboard-report` |
+|---|---|---|
+| **Issue 1** | `evaluate_all.load_manifest()` schema compatibility | **Resolved**: Updated `load_manifest()` to accept both Member 2's dictionary schema `{"manifest_id": ..., "scenarios": [...]}` and legacy direct list schemas, safely extracting `data["scenarios"]`. Also added `load_manifest_metadata()`. |
+| **Issue 2** | `evaluate_all.main()` execution & aggregation logic | **Resolved**: Fully implemented `evaluate_policy_on_scenarios()` and `run_all_evaluations()`. Runs all 8 policies, aggregates metrics, checks SLA feasibility guardrails against Fixed Priority baseline, and outputs `results/tables/policy_comparison.csv` and `results/tables/eval_summary.json`. |
+| **Issue 3** | Dashboard 13-feature observation schema alignment | **Resolved**: Updated `app/streamlit_app.py` Page 7 to strictly mirror Member 1's `src/medialloc/observations.py` ($f_0$ through $f_{12}$ with exact feature names, formulas, and bounded ranges). |
+| **Issue 4** | Numerical findings vs pre-freeze project phase in report | **Resolved**: Updated `report/main.tex` (Abstract, Section 2.2, Section 3, Table 1). Explicitly framed reported numbers as preliminary benchmark targets and reference baseline profiles under pre-freeze integration, removing unverified empirical superiority claims pending Wave 1–3 post-freeze evaluations. |
+| **Issue 5** | Live replay page distinction between mock & real execution | **Resolved**: Enhanced Page 3 with an explicit mode selector between "Interactive Demonstration (Synthetic Mock Trajectory)" (with an explicit prominent warning) and "Live Gymnasium Environment (Direct Step)" (directly stepping through Member 1's `ICUEnvironment` when instantiated). |
+| **Issue 6** | Pooled multi-scenario cohort metrics requested by Member 3 | **Resolved**: Implemented and exported public functions in `src/medialloc/metrics.py`: `compute_pooled_cohort_metrics()` and `compute_pooled_bed_utilization()`, fully tested and certified via unit tests. |

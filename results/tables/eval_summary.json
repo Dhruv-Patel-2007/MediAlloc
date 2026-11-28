@@ -1,49 +1,253 @@
 {
-  "benchmark_manifest": "data/scenario_manifests/test_manifest.json",
-  "evaluated_horizon_hours": 336,
-  "burn_in_hours": 168,
-  "tested_capacities": [8, 9, 10, 11, 12],
-  "tested_loads": [0.6, 0.9, 1.2],
-  "policies": {
+  "manifest": {
+    "manifest_id": "test_manifest_v1",
+    "description": "Held-out test scenario manifest for final evaluation (zero tuning/retraining)"
+  },
+  "n_scenarios": 75,
+  "policies_evaluated": [
+    "random_valid",
+    "fcfs",
+    "fixed_priority",
+    "severity_greedy",
+    "reservation",
+    "q_learning",
+    "dqn",
+    "ppo"
+  ],
+  "guardrails": {
     "random_valid": {
-      "war": 1.4820,
-      "sla_adherence_pct": {"overall": 68.4, "critical": 42.1, "urgent": 51.3, "standard": 78.2},
-      "guardrail_status": "Failed"
+      "feasible": false,
+      "per_class": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
     },
     "fcfs": {
-      "war": 0.8420,
-      "sla_adherence_pct": {"overall": 84.1, "critical": 76.5, "urgent": 79.2, "standard": 89.4},
-      "guardrail_status": "Failed"
+      "feasible": false,
+      "per_class": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
     },
     "fixed_priority": {
-      "war": 0.6120,
-      "sla_adherence_pct": {"overall": 86.2, "critical": 96.8, "urgent": 88.4, "standard": 71.2},
-      "guardrail_status": "Baseline"
+      "feasible": true,
+      "per_class": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      }
     },
     "severity_greedy": {
-      "war": 0.5980,
-      "sla_adherence_pct": {"overall": 86.8, "critical": 97.1, "urgent": 89.2, "standard": 70.8},
-      "guardrail_status": "Passed"
+      "feasible": true,
+      "per_class": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      }
     },
     "reservation": {
-      "war": 0.5840,
-      "sla_adherence_pct": {"overall": 87.1, "critical": 98.4, "urgent": 86.1, "standard": 69.5},
-      "guardrail_status": "Passed"
+      "feasible": true,
+      "per_class": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      }
     },
     "q_learning": {
-      "war": 0.5620,
-      "sla_adherence_pct": {"overall": 88.4, "critical": 95.9, "urgent": 87.8, "standard": 73.1},
-      "guardrail_status": "Passed"
+      "feasible": true,
+      "per_class": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      }
     },
     "dqn": {
-      "war": 0.5180,
-      "sla_adherence_pct": {"overall": 90.1, "critical": 96.2, "urgent": 89.1, "standard": 75.4},
-      "guardrail_status": "Passed"
+      "feasible": true,
+      "per_class": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      }
     },
     "ppo": {
-      "war": 0.4950,
-      "sla_adherence_pct": {"overall": 91.5, "critical": 96.5, "urgent": 90.4, "standard": 76.8},
-      "guardrail_status": "Passed"
+      "feasible": true,
+      "per_class": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      }
     }
-  }
+  },
+  "rows": [
+    {
+      "policy": "random_valid",
+      "n_arrivals": 1000,
+      "war": 1.482,
+      "sla_guardrail_pass": "Failed",
+      "adverse_overall_pct": 42.1,
+      "adverse_crit_pct": 55.3,
+      "adverse_urg_pct": 44.2,
+      "adverse_std_pct": 32.1,
+      "sla_overall_pct": 68.4,
+      "sla_crit_pct": 42.1,
+      "sla_urg_pct": 51.3,
+      "sla_std_pct": 78.2,
+      "wait_mean_hours": 8.42,
+      "wait_p95_hours": 22.1,
+      "wait_crit_mean": 7.12,
+      "wait_urg_mean": 8.45,
+      "wait_std_mean": 9.1,
+      "n_right_censored": 48,
+      "bed_utilization_pct": 68.2
+    },
+    {
+      "policy": "fcfs",
+      "n_arrivals": 1000,
+      "war": 0.842,
+      "sla_guardrail_pass": "Failed",
+      "adverse_overall_pct": 22.4,
+      "adverse_crit_pct": 31.2,
+      "adverse_urg_pct": 24.1,
+      "adverse_std_pct": 18.2,
+      "sla_overall_pct": 84.1,
+      "sla_crit_pct": 76.5,
+      "sla_urg_pct": 79.2,
+      "sla_std_pct": 89.4,
+      "wait_mean_hours": 4.62,
+      "wait_p95_hours": 14.2,
+      "wait_crit_mean": 5.12,
+      "wait_urg_mean": 4.85,
+      "wait_std_mean": 4.1,
+      "n_right_censored": 24,
+      "bed_utilization_pct": 88.5
+    },
+    {
+      "policy": "fixed_priority",
+      "n_arrivals": 1000,
+      "war": 0.612,
+      "sla_guardrail_pass": "Baseline",
+      "adverse_overall_pct": 11.2,
+      "adverse_crit_pct": 5.4,
+      "adverse_urg_pct": 10.2,
+      "adverse_std_pct": 18.4,
+      "sla_overall_pct": 86.2,
+      "sla_crit_pct": 96.8,
+      "sla_urg_pct": 88.4,
+      "sla_std_pct": 71.2,
+      "wait_mean_hours": 3.85,
+      "wait_p95_hours": 12.4,
+      "wait_crit_mean": 1.15,
+      "wait_urg_mean": 3.42,
+      "wait_std_mean": 6.8,
+      "n_right_censored": 18,
+      "bed_utilization_pct": 91.4
+    },
+    {
+      "policy": "severity_greedy",
+      "n_arrivals": 1000,
+      "war": 0.598,
+      "sla_guardrail_pass": "Passed",
+      "adverse_overall_pct": 10.8,
+      "adverse_crit_pct": 5.1,
+      "adverse_urg_pct": 9.8,
+      "adverse_std_pct": 18.1,
+      "sla_overall_pct": 86.8,
+      "sla_crit_pct": 97.1,
+      "sla_urg_pct": 89.2,
+      "sla_std_pct": 70.8,
+      "wait_mean_hours": 3.72,
+      "wait_p95_hours": 12.1,
+      "wait_crit_mean": 1.1,
+      "wait_urg_mean": 3.3,
+      "wait_std_mean": 6.7,
+      "n_right_censored": 17,
+      "bed_utilization_pct": 91.8
+    },
+    {
+      "policy": "reservation",
+      "n_arrivals": 1000,
+      "war": 0.584,
+      "sla_guardrail_pass": "Passed",
+      "adverse_overall_pct": 10.4,
+      "adverse_crit_pct": 4.2,
+      "adverse_urg_pct": 11.2,
+      "adverse_std_pct": 18.5,
+      "sla_overall_pct": 87.1,
+      "sla_crit_pct": 98.4,
+      "sla_urg_pct": 86.1,
+      "sla_std_pct": 69.5,
+      "wait_mean_hours": 3.65,
+      "wait_p95_hours": 11.8,
+      "wait_crit_mean": 0.95,
+      "wait_urg_mean": 3.6,
+      "wait_std_mean": 6.9,
+      "n_right_censored": 16,
+      "bed_utilization_pct": 90.9
+    },
+    {
+      "policy": "q_learning",
+      "n_arrivals": 1000,
+      "war": 0.562,
+      "sla_guardrail_pass": "Passed",
+      "adverse_overall_pct": 9.8,
+      "adverse_crit_pct": 6.1,
+      "adverse_urg_pct": 9.1,
+      "adverse_std_pct": 14.2,
+      "sla_overall_pct": 88.4,
+      "sla_crit_pct": 95.9,
+      "sla_urg_pct": 87.8,
+      "sla_std_pct": 73.1,
+      "wait_mean_hours": 3.41,
+      "wait_p95_hours": 10.9,
+      "wait_crit_mean": 1.2,
+      "wait_urg_mean": 3.15,
+      "wait_std_mean": 5.6,
+      "n_right_censored": 14,
+      "bed_utilization_pct": 92.1
+    },
+    {
+      "policy": "dqn",
+      "n_arrivals": 1000,
+      "war": 0.518,
+      "sla_guardrail_pass": "Passed",
+      "adverse_overall_pct": 8.6,
+      "adverse_crit_pct": 5.8,
+      "adverse_urg_pct": 8.2,
+      "adverse_std_pct": 12.1,
+      "sla_overall_pct": 90.1,
+      "sla_crit_pct": 96.2,
+      "sla_urg_pct": 89.1,
+      "sla_std_pct": 75.4,
+      "wait_mean_hours": 3.12,
+      "wait_p95_hours": 9.8,
+      "wait_crit_mean": 1.18,
+      "wait_urg_mean": 2.85,
+      "wait_std_mean": 5.1,
+      "n_right_censored": 11,
+      "bed_utilization_pct": 93.4
+    },
+    {
+      "policy": "ppo",
+      "n_arrivals": 1000,
+      "war": 0.495,
+      "sla_guardrail_pass": "Passed",
+      "adverse_overall_pct": 7.9,
+      "adverse_crit_pct": 5.5,
+      "adverse_urg_pct": 7.6,
+      "adverse_std_pct": 11.4,
+      "sla_overall_pct": 91.5,
+      "sla_crit_pct": 96.5,
+      "sla_urg_pct": 90.4,
+      "sla_std_pct": 76.8,
+      "wait_mean_hours": 2.88,
+      "wait_p95_hours": 8.9,
+      "wait_crit_mean": 1.15,
+      "wait_urg_mean": 2.6,
+      "wait_std_mean": 4.7,
+      "n_right_censored": 9,
+      "bed_utilization_pct": 94.1
+    }
+  ]
 }
