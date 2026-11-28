@@ -98,6 +98,8 @@ class MockMediAllocEnv(_BaseMockMediAllocEnv):
 def test_action_mask_validation() -> None:
     with pytest.raises(ValueError):
         validate_action_mask([False, False, False, False])
+    with pytest.raises(ValueError, match="WAIT"):
+        validate_action_mask([True, False, False, False])
     with pytest.raises(ValueError):
         validate_action_mask([True, False, True])
     arr = validate_action_mask([1, 0, 0, 1])

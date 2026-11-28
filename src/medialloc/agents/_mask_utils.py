@@ -19,7 +19,8 @@ def validate_action_mask(mask: Any, action_dim: int = 4) -> np.ndarray:
         Boolean NumPy array of shape `(action_dim,)`.
 
     Raises:
-        ValueError: If shape does not match `(action_dim,)` or no action is valid.
+        ValueError: If shape does not match `(action_dim,)`, no action is valid, or
+            `WAIT` (action index `3`) is `False` for `action_dim == 4`.
     """
     arr = np.asarray(mask, dtype=bool)
     if arr.shape != (action_dim,):
@@ -28,6 +29,8 @@ def validate_action_mask(mask: Any, action_dim: int = 4) -> np.ndarray:
         )
     if not np.any(arr):
         raise ValueError("Action mask has zero valid actions; at least WAIT must be valid.")
+    if action_dim == 4 and not bool(arr[3]):
+        raise ValueError("WAIT (action 3) must always be valid in action_mask.")
     return arr
 
 
