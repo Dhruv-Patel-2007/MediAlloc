@@ -184,7 +184,11 @@ class ICUEnvironment(gym.Env):
                 )
             return
 
-        if isinstance(seed, (bool, np.bool_)) or not isinstance(seed, (int, np.integer)):
+        if isinstance(seed, (bool, np.bool_)):
+            raise ValueError(
+                f"Seed must be a valid integer, got boolean ({type(seed).__name__})."
+            )
+        if not isinstance(seed, (int, np.integer)):
             raise ValueError(f"Seed must be a valid integer, got {type(seed).__name__}.")
 
         seed_int = int(seed)
@@ -390,11 +394,12 @@ class ICUEnvironment(gym.Env):
         """
         manifest_mode = self._manifest_path is not None
         self._check_seed_guard(seed, self._seed_role)
-        super().reset(seed=seed)
-        self._current_seed = seed
+        seed_int = int(seed) if seed is not None else None
+        super().reset(seed=seed_int)
+        self._current_seed = seed_int
 
-        if seed is not None:
-            self.rng = np.random.default_rng(seed)
+        if seed_int is not None:
+            self.rng = np.random.default_rng(seed_int)
         else:
             self.rng = np.random.default_rng()
 
@@ -417,7 +422,7 @@ class ICUEnvironment(gym.Env):
         # -------------------------------------------------------------
 
         if manifest_mode:
-            scenario = self._load_manifest_scenario(seed=seed)
+            scenario = self._load_manifest_scenario(seed=seed_int)
             manifest_B = int(scenario["bed_capacity"])
             manifest_rho = float(scenario["workload_rho"])
 
