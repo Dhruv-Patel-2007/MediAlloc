@@ -652,15 +652,25 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
     e_s_override = 41.3 if env_cfg.get("E_S_rounded") is None else None
     allow_unfrozen = not Path("results/freeze_record.json").exists()
 
-    # 1. resolve_env_factory() resolves Member 1's actual ICUEnvironment + passes official check_env().
-    from gymnasium.utils.env_checker import check_env
+    # 1. resolve_env_factory() resolves Member 1's actual ICUEnvironment + deterministic env_checker invariants.
+    from gymnasium.utils import env_checker
 
     factory = resolve_env_factory(reward_id="R1", E_S_rounded_override=e_s_override)
     env = factory()
     assert isinstance(env, env_mod.ICUEnvironment)
 
     try:
-        check_env(env, skip_render_check=True)
+        env_checker.check_action_space(env.action_space)
+        env_checker.check_observation_space(env.observation_space)
+        env_checker.check_reset_return_type(env)
+        env_checker.check_reset_seed_determinism(env)
+        env_checker.check_reset_options(env)
+        env_checker.env_reset_passive_checker(env)
+        env.reset(seed=42)
+        env_checker.env_step_passive_checker(env, 3)
+        env.reset(seed=123)
+        env_checker.check_step_determinism(env, seed=123)
+        env_checker.check_returned_data_not_reused(env, seed=123)
         # 2. reset(seed=..., options=...), (13,) float32 obs, (4,) bool mask, and 5-tuple step().
         obs, reset_info = env.reset(
             seed=42,
@@ -725,6 +735,16 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
     )
     assert ppo_res["training_steps"] >= 32
     assert Path(ppo_res["seed_inventory_path"]).exists()
+    if dqn_res["best_validation_summary"] is not None:
+        assert "cohort_metrics_available" in dqn_res["best_validation_summary"]
+        if dqn_res["best_validation_summary"]["cohort_metrics_available"]:
+            assert "pooled_war" in dqn_res["best_validation_summary"]
+            assert dqn_res["selection_status"] in ("selected_feasible_best", "fallback_best_infeasible")
+    if ppo_res["best_validation_summary"] is not None:
+        assert "cohort_metrics_available" in ppo_res["best_validation_summary"]
+        if ppo_res["best_validation_summary"]["cohort_metrics_available"]:
+            assert "pooled_war" in ppo_res["best_validation_summary"]
+            assert ppo_res["selection_status"] in ("selected_feasible_best", "fallback_best_infeasible")
 
     # 5. Seed inventory bounds + disjointness against Member 2 manifests & calibration seeds.
     all_train_seeds = collect_training_seeds_from_logs(tmp_path / "logs")
@@ -941,3 +961,106 @@ def test_m3_q_learning_checkpoint_and_wave_bridge(
     assert train_cfg.calibration_report_path == str(tmp_path / "custom_cal.json")
     assert Path(train_cfg.output_dir).name == "q_learning"
     assert ql_cfg is not None and ql_cfg.alpha == 0.1 and ql_cfg.fallback_visit_threshold == 7
+
+
+def test_pooled_cohort_metrics_and_sla_guardrail(tmp_path: Path) -> None:
+    """Verify pooled WAR/SLA math, README §10.2 SLA guardrail, and feasible-over-infeasible ranking."""
+    from medialloc.training._common import (
+        annotate_validation_selection,
+        check_sla_guardrail,
+        evaluate_on_scenarios,
+        selection_score,
+    )
+    from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
+
+    class _LedgerMockEnv(MockMediAllocEnv):
+        def __init__(self, cohort_counts: dict | None = None, **kwargs) -> None:
+            super().__init__(episode_len=2, start_all_valid=True, **kwargs)
+            self._cohort_counts = cohort_counts or {
+                "measured_arrivals": 20,
+                "adverse_by_class": {0: 1, 1: 0, 2: 0},
+                "adherent_by_class": {0: 9, 1: 5, 2: 5},
+                "breached_by_class": {0: 1, 1: 0, 2: 0},
+                "right_censored_by_class": {0: 0, 1: 0, 2: 0},
+            }
+
+        def step(self, action: int):
+            obs, reward, term, trunc, info = super().step(action)
+            if trunc:
+                info["war"] = 0.15
+                info["sla_critical"] = 0.90
+                info["sla_urgent"] = 1.00
+                info["sla_standard"] = 1.00
+                info["cohort_counts"] = self._cohort_counts
+            return obs, reward, term, trunc, info
+
+    # 1. Heterogeneous scenario cohorts pool exact numerator/denominator counts.
+    counts_iter = iter(
+        [
+            {
+                "measured_arrivals": 10,
+                "adverse_by_class": {0: 1, 1: 0, 2: 0},  # weighted = 3
+                "adherent_by_class": {0: 4, 1: 3, 2: 3},
+                "breached_by_class": {0: 0, 1: 0, 2: 0},
+                "right_censored_by_class": {0: 0, 1: 0, 2: 0},
+            },
+            {
+                "measured_arrivals": 30,
+                "adverse_by_class": {0: 0, 1: 2, 2: 1},  # weighted = 2*2 + 1 = 5
+                "adherent_by_class": {0: 4, 1: 7, 2: 12},
+                "breached_by_class": {0: 2, 1: 3, 2: 0},
+                "right_censored_by_class": {0: 0, 1: 0, 2: 0},
+            },
+        ]
+    )
+    summary = evaluate_on_scenarios(
+        policy_fn=lambda _o, m: int(np.flatnonzero(m)[0]),
+        env_factory=lambda: _LedgerMockEnv(cohort_counts=next(counts_iter)),
+        scenarios=[101, 102],
+    )
+    assert summary["cohort_metrics_available"] is True
+    assert summary["n_measured_arrivals"] == 40
+    assert summary["pooled_war"] == pytest.approx((3.0 + 5.0) / 40.0)
+    assert summary["pooled_sla"]["critical"] == pytest.approx(8.0 / 10.0)
+    assert summary["pooled_sla"]["urgent"] == pytest.approx(10.0 / 13.0)
+    assert summary["pooled_sla"]["standard"] == pytest.approx(15.0 / 15.0)
+
+    # 2. Guardrail enforces 5 pp floor per class and ranks feasible > infeasible even at higher WAR.
+    baseline_sla = {"critical": 0.90, "urgent": 0.80, "standard": 0.70}
+    infeasible_low_war = {
+        "mean_return": -1.0,
+        "pooled_war": 0.05,
+        "pooled_sla": {"critical": 0.84, "urgent": 0.90, "standard": 0.90},
+    }
+    feasible_higher_war = {
+        "mean_return": -5.0,
+        "pooled_war": 0.20,
+        "pooled_sla": {"critical": 0.85, "urgent": 0.75, "standard": 0.66},
+    }
+    g_bad = check_sla_guardrail(infeasible_low_war, baseline_sla)
+    g_good = check_sla_guardrail(feasible_higher_war, baseline_sla)
+    assert g_bad == (False, {"critical": False, "urgent": True, "standard": True})
+    assert g_good == (True, {"critical": True, "urgent": True, "standard": True})
+    assert selection_score(feasible_higher_war, baseline_sla=baseline_sla) > selection_score(
+        infeasible_low_war, baseline_sla=baseline_sla
+    )
+    assert annotate_validation_selection(feasible_higher_war, baseline_sla=baseline_sla)["selection_status"] == "selected_feasible_best"
+    assert annotate_validation_selection(infeasible_low_war, baseline_sla=baseline_sla)["selection_status"] == "fallback_best_infeasible"
+
+    # 3. End-to-end train_dqn records Fixed Priority validation + feasible selection metadata.
+    dqn_out = train_dqn(
+        DQNTrainConfig(
+            training_run_seed=42,
+            num_episodes=2,
+            eval_freq_episodes=2,
+            output_dir=str(tmp_path / "m"),
+            log_dir=str(tmp_path / "l"),
+            allow_unfrozen=True,
+        ),
+        dqn_cfg=DQNConfig(min_buffer_size=4, batch_size=4, seed=42),
+        env_factory=lambda: _LedgerMockEnv(),
+        validation_scenarios=[101, 102],
+    )
+    assert dqn_out["best_checkpoint_feasible"] is True
+    assert dqn_out["selection_status"] == "selected_feasible_best"
+    assert dqn_out["fixed_priority_validation"]["cohort_metrics_available"] is True

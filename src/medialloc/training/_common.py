@@ -434,9 +434,156 @@ def run_episode(
         "mean_wait",
         "p95_wait",
         "bed_utilization",
+        "cohort_counts",
     ):
         if key in final_info:
             summary[key] = final_info[key]
+    return summary
+
+
+_CLASS_WEIGHTS_BY_INT: dict[int, float] = {0: 3.0, 1: 2.0, 2: 1.0}
+_SLA_CLASS_NAMES: tuple[tuple[int, str], ...] = (
+    (0, "critical"),
+    (1, "urgent"),
+    (2, "standard"),
+)
+
+
+def _lookup_class_count(mapping: dict[Any, Any], class_idx: int) -> int:
+    return int(mapping.get(class_idx, mapping.get(str(class_idx), 0)))
+
+
+def _pool_cohort_counts_from_episodes(records: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Pool M1 `cohort_counts` across evaluation episodes into cohort WAR and per-class SLA."""
+    if not records or not all(isinstance(r.get("cohort_counts"), dict) for r in records):
+        return None
+
+    total_arrivals = 0
+    adverse_totals = {0: 0, 1: 0, 2: 0}
+    adherent_totals = {0: 0, 1: 0, 2: 0}
+    breached_totals = {0: 0, 1: 0, 2: 0}
+    censored_totals = {0: 0, 1: 0, 2: 0}
+
+    for rec in records:
+        counts = rec["cohort_counts"]
+        total_arrivals += int(counts.get("measured_arrivals", 0))
+        adv = counts.get("adverse_by_class", {})
+        adh = counts.get("adherent_by_class", {})
+        bre = counts.get("breached_by_class", {})
+        cen = counts.get("right_censored_by_class", {})
+        for cls_idx, _ in _SLA_CLASS_NAMES:
+            adverse_totals[cls_idx] += _lookup_class_count(adv, cls_idx)
+            adherent_totals[cls_idx] += _lookup_class_count(adh, cls_idx)
+            breached_totals[cls_idx] += _lookup_class_count(bre, cls_idx)
+            censored_totals[cls_idx] += _lookup_class_count(cen, cls_idx)
+
+    pooled_war = (
+        float(sum(_CLASS_WEIGHTS_BY_INT[c] * adverse_totals[c] for c in (0, 1, 2)) / total_arrivals)
+        if total_arrivals > 0
+        else 0.0
+    )
+    pooled_sla: dict[str, float] = {}
+    for cls_idx, cls_name in _SLA_CLASS_NAMES:
+        denom = adherent_totals[cls_idx] + breached_totals[cls_idx]
+        pooled_sla[cls_name] = float(adherent_totals[cls_idx] / denom) if denom > 0 else 1.0
+
+    return {
+        "n_measured_arrivals": total_arrivals,
+        "pooled_war": pooled_war,
+        "pooled_sla": pooled_sla,
+        "cohort_counts": {
+            "measured_arrivals": total_arrivals,
+            "adverse_by_class": adverse_totals,
+            "adherent_by_class": adherent_totals,
+            "breached_by_class": breached_totals,
+            "right_censored_by_class": censored_totals,
+        },
+    }
+
+
+def extract_sla_fractions(summary: dict[str, Any]) -> dict[str, float] | None:
+    """Return per-class SLA adherence fractions in `[0.0, 1.0]` when available."""
+    pooled = summary.get("pooled_sla")
+    if isinstance(pooled, dict) and all(k in pooled for _, k in _SLA_CLASS_NAMES):
+        vals = {k: float(pooled[k]) for _, k in _SLA_CLASS_NAMES}
+        if any(v > 1.0 for v in vals.values()):
+            vals = {k: v / 100.0 for k, v in vals.items()}
+        return vals
+
+    keys = ("mean_sla_critical", "mean_sla_urgent", "mean_sla_standard")
+    if all(k in summary for k in keys):
+        vals = {
+            "critical": float(summary["mean_sla_critical"]),
+            "urgent": float(summary["mean_sla_urgent"]),
+            "standard": float(summary["mean_sla_standard"]),
+        }
+        if any(v > 1.0 for v in vals.values()):
+            vals = {k: v / 100.0 for k, v in vals.items()}
+        return vals
+    return None
+
+
+def fixed_priority_select_fallback(action_mask: np.ndarray) -> int:
+    """Select Fixed Priority valid action (`0 -> 1 -> 2 -> 3`), delegating to M2 when present."""
+    try:
+        from medialloc.baselines.fixed_priority import fixed_priority_select_action
+
+        return int(fixed_priority_select_action(action_mask))
+    except ImportError:
+        mask = np.asarray(action_mask, dtype=bool)
+        if mask.shape != (4,) or not bool(mask[3]):
+            raise ValueError("Invalid action_mask; WAIT (action 3) must be valid.")
+        for action in (0, 1, 2):
+            if mask[action]:
+                return action
+        return 3
+
+
+def check_sla_guardrail(
+    candidate_summary: dict[str, Any],
+    fixed_priority_sla: dict[str, float] | None,
+    margin: float = 0.05,
+) -> tuple[bool, dict[str, bool]] | None:
+    """Check README §10.2 class-wise SLA guardrail (`SLA_cand,k >= SLA_FP,k - 0.05`)."""
+    if fixed_priority_sla is None:
+        return None
+    cand_sla = extract_sla_fractions(candidate_summary)
+    if cand_sla is None:
+        return None
+
+    per_class_pass: dict[str, bool] = {}
+    all_passed = True
+    for _, cls_name in _SLA_CLASS_NAMES:
+        fp_val = float(fixed_priority_sla[cls_name])
+        if fp_val > 1.0:
+            fp_val /= 100.0
+        passed = cand_sla[cls_name] >= (fp_val - margin - 1e-12)
+        per_class_pass[cls_name] = passed
+        if not passed:
+            all_passed = False
+    return all_passed, per_class_pass
+
+
+def annotate_validation_selection(
+    val_summary: dict[str, Any],
+    *,
+    baseline_sla: dict[str, float] | None = None,
+    sla_margin: float = 0.05,
+) -> dict[str, Any]:
+    """Build a compact validation summary enriched with SLA feasibility provenance."""
+    summary = {k: v for k, v in val_summary.items() if k != "episodes"}
+    guardrail = check_sla_guardrail(val_summary, baseline_sla, margin=sla_margin)
+    if guardrail is not None:
+        is_feasible, per_class_pass = guardrail
+        summary["is_feasible"] = is_feasible
+        summary["per_class_sla_pass"] = per_class_pass
+        summary["selection_status"] = (
+            "selected_feasible_best" if is_feasible else "fallback_best_infeasible"
+        )
+    elif val_summary.get("pooled_war", val_summary.get("mean_war")) is not None:
+        summary["selection_status"] = "selected_by_war"
+    else:
+        summary["selection_status"] = "selected_by_return"
     return summary
 
 
@@ -507,18 +654,56 @@ def evaluate_on_scenarios(
         "mean_return": float(np.mean(returns)),
         "std_return": float(np.std(returns)),
         "mean_ms_per_step": float(np.mean(latencies)),
+        "cohort_metrics_available": False,
         "episodes": records,
     }
     if wars:
         aggregate["mean_war"] = float(np.mean(wars))
         aggregate["std_war"] = float(np.std(wars))
+
+    for cls_key in ("sla_critical", "sla_urgent", "sla_standard"):
+        vals = [float(r[cls_key]) for r in records if cls_key in r]
+        if len(vals) == len(records):
+            aggregate[f"mean_{cls_key}"] = float(np.mean(vals))
+
+    pooled = _pool_cohort_counts_from_episodes(records)
+    if pooled is not None:
+        aggregate["cohort_metrics_available"] = True
+        aggregate.update(pooled)
+        aggregate.setdefault("mean_war", pooled["pooled_war"])
+
     return aggregate
 
 
-def selection_score(eval_summary: dict[str, Any]) -> tuple[float, float]:
-    """Ranking key for validation checkpoint selection: lower WAR if available, else higher return."""
-    mean_war = eval_summary.get("mean_war")
+def evaluate_fixed_priority_on_scenarios(
+    env_factory: Callable[..., gym.Env],
+    scenarios: Iterable[dict[str, Any] | int],
+    *,
+    reward_id: str = "R1",
+    manifest_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Evaluate Fixed Priority on validation scenarios for the README §10.2 SLA guardrail."""
+    return evaluate_on_scenarios(
+        policy_fn=lambda _obs, mask: fixed_priority_select_fallback(mask),
+        env_factory=env_factory,
+        scenarios=scenarios,
+        reward_id=reward_id,
+        manifest_path=manifest_path,
+    )
+
+
+def selection_score(
+    eval_summary: dict[str, Any],
+    *,
+    baseline_sla: dict[str, float] | None = None,
+    sla_margin: float = 0.05,
+) -> tuple[int, float, float]:
+    """Ranking key for validation checkpoints: SLA-feasible first, then lower WAR / higher return."""
+    guardrail = check_sla_guardrail(eval_summary, baseline_sla, margin=sla_margin)
+    feasible_flag = 1 if (guardrail is None or guardrail[0]) else 0
+
+    war = eval_summary.get("pooled_war", eval_summary.get("mean_war"))
     mean_return = float(eval_summary["mean_return"])
-    if mean_war is not None:
-        return (-float(mean_war), mean_return)
-    return (mean_return, mean_return)
+    if war is not None:
+        return (feasible_flag, -float(war), mean_return)
+    return (feasible_flag, mean_return, mean_return)

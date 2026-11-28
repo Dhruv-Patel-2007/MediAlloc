@@ -14,12 +14,15 @@ import numpy as np
 from medialloc.agents.dqn import DQNAgent, DQNConfig
 from medialloc.training._common import (
     EpisodeSeedStream,
+    annotate_validation_selection,
     append_csv_row,
     collect_calibration_seeds,
     collect_manifest_seeds,
     ensure_freeze_gate,
+    evaluate_fixed_priority_on_scenarios,
     evaluate_on_scenarios,
     export_training_seed_inventory,
+    extract_sla_fractions,
     load_manifest_id,
     load_scenario_manifest,
     load_training_seed_bounds,
@@ -112,8 +115,18 @@ def train_dqn(
     best_model_path = out_dir / f"{run_stem}_best.pt"
     final_model_path = out_dir / f"{run_stem}.pt"
 
-    best_score: tuple[float, float] | None = None
+    best_score: tuple[int, float, float] | None = None
     best_val_summary: dict[str, Any] | None = None
+    fp_val_summary: dict[str, Any] | None = None
+    baseline_sla: dict[str, float] | None = None
+    if val_scenarios:
+        fp_val_summary = evaluate_fixed_priority_on_scenarios(
+            env_factory=factory,
+            scenarios=val_scenarios,
+            reward_id=train_cfg.reward_id,
+            manifest_path=val_eval_manifest_path,
+        )
+        baseline_sla = extract_sla_fractions(fp_val_summary)
     tb_writer: Any = None
     if train_cfg.tensorboard_log:
         from torch.utils.tensorboard import SummaryWriter
@@ -193,10 +206,12 @@ def train_dqn(
                     tb_writer.add_scalar("eval/val_mean_return", val_summary["mean_return"], ep_idx)
                     if "mean_war" in val_summary:
                         tb_writer.add_scalar("eval/val_mean_war", val_summary["mean_war"], ep_idx)
-                score = selection_score(val_summary)
+                score = selection_score(val_summary, baseline_sla=baseline_sla)
                 if best_score is None or score > best_score:
                     best_score = score
-                    best_val_summary = {k: v for k, v in val_summary.items() if k != "episodes"}
+                    best_val_summary = annotate_validation_selection(
+                        val_summary, baseline_sla=baseline_sla
+                    )
                     best_meta = build_checkpoint_metadata(
                         algorithm="dqn",
                         reward_id=train_cfg.reward_id,
@@ -258,6 +273,17 @@ def train_dqn(
         "final_metadata_path": str(saved_meta),
         "best_model_path": str(best_model_path) if best_val_summary else None,
         "best_validation_summary": best_val_summary,
+        "best_checkpoint_feasible": (
+            best_val_summary.get("is_feasible") if best_val_summary else None
+        ),
+        "selection_status": (
+            best_val_summary.get("selection_status") if best_val_summary else "no_validation"
+        ),
+        "fixed_priority_validation": (
+            {k: v for k, v in fp_val_summary.items() if k != "episodes"}
+            if fp_val_summary is not None
+            else None
+        ),
         "log_csv": str(log_csv),
     }
 

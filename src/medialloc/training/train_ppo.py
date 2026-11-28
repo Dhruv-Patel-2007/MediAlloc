@@ -17,12 +17,15 @@ from medialloc.agents._mask_utils import resolve_action_mask
 from medialloc.agents.ppo import MaskablePPOAgent, PPOConfig
 from medialloc.training._common import (
     EpisodeSeedStream,
+    annotate_validation_selection,
     append_csv_row,
     collect_calibration_seeds,
     collect_manifest_seeds,
     ensure_freeze_gate,
+    evaluate_fixed_priority_on_scenarios,
     evaluate_on_scenarios,
     export_training_seed_inventory,
+    extract_sla_fractions,
     load_manifest_id,
     load_scenario_manifest,
     load_training_seed_bounds,
@@ -136,6 +139,7 @@ class _ValidationCheckpointCallback(BaseCallback):
         val_manifest_id: str,
         test_manifest_id: str,
         val_eval_manifest_path: Path | None = None,
+        baseline_sla: dict[str, float] | None = None,
     ) -> None:
         super().__init__(verbose=0)
         self.agent = agent
@@ -147,7 +151,8 @@ class _ValidationCheckpointCallback(BaseCallback):
         self.val_manifest_id = val_manifest_id
         self.test_manifest_id = test_manifest_id
         self.val_eval_manifest_path = val_eval_manifest_path
-        self.best_score: tuple[float, float] | None = None
+        self.baseline_sla = baseline_sla
+        self.best_score: tuple[int, float, float] | None = None
         self.best_val_summary: dict[str, Any] | None = None
         self._last_eval_step = 0
 
@@ -160,10 +165,12 @@ class _ValidationCheckpointCallback(BaseCallback):
             reward_id=self.train_cfg.reward_id,
             manifest_path=self.val_eval_manifest_path,
         )
-        score = selection_score(val_summary)
+        score = selection_score(val_summary, baseline_sla=self.baseline_sla)
         if self.best_score is None or score > self.best_score:
             self.best_score = score
-            self.best_val_summary = {k: v for k, v in val_summary.items() if k != "episodes"}
+            self.best_val_summary = annotate_validation_selection(
+                val_summary, baseline_sla=self.baseline_sla
+            )
             meta = build_checkpoint_metadata(
                 algorithm="ppo",
                 reward_id=self.train_cfg.reward_id,
@@ -267,6 +274,17 @@ def train_ppo(
     val_manifest_id = load_manifest_id(val_path, train_cfg.validation_manifest_id)
     test_manifest_id = load_manifest_id(train_cfg.test_manifest_path, train_cfg.test_manifest_id)
 
+    fp_val_summary: dict[str, Any] | None = None
+    baseline_sla: dict[str, float] | None = None
+    if val_scenarios:
+        fp_val_summary = evaluate_fixed_priority_on_scenarios(
+            env_factory=factory,
+            scenarios=val_scenarios,
+            reward_id=train_cfg.reward_id,
+            manifest_path=val_eval_manifest_path,
+        )
+        baseline_sla = extract_sla_fractions(fp_val_summary)
+
     wrapped_env = RandomizedTrainingEnv(
         factory(),
         seed_stream=seed_stream,
@@ -285,6 +303,7 @@ def train_ppo(
             val_manifest_id=val_manifest_id,
             test_manifest_id=test_manifest_id,
             val_eval_manifest_path=val_eval_manifest_path,
+            baseline_sla=baseline_sla,
         )
         if val_scenarios
         else None
@@ -346,6 +365,21 @@ def train_ppo(
         ),
         "best_validation_summary": (
             callback.best_val_summary if callback is not None else None
+        ),
+        "best_checkpoint_feasible": (
+            callback.best_val_summary.get("is_feasible")
+            if callback is not None and callback.best_val_summary is not None
+            else None
+        ),
+        "selection_status": (
+            callback.best_val_summary.get("selection_status")
+            if callback is not None and callback.best_val_summary is not None
+            else "no_validation"
+        ),
+        "fixed_priority_validation": (
+            {k: v for k, v in fp_val_summary.items() if k != "episodes"}
+            if fp_val_summary is not None
+            else None
         ),
         "log_csv": str(log_csv),
     }
