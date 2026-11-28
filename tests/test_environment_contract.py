@@ -310,10 +310,10 @@ class TestEnvironmentContract:
         """Enforce 3-tier seed guards and strict manifest/pinned/options precedence."""
         train_env = _make_smoke_env(reward_id="R1")
         try:
-            with pytest.raises(ValueError, match="boolean"):
+            with pytest.raises(ValueError, match=r"Seed must be a valid integer, got boolean \(bool\)\."):
                 train_env.reset(seed=True)  # type: ignore[arg-type]
             for eval_seed in (100_000, 100_001, 200_001, 299_999):
-                with pytest.raises(ValueError, match="evaluation seed range"):
+                with pytest.raises(ValueError, match="outside the training seed range"):
                     train_env.reset(seed=eval_seed)
 
             _obs, info = train_env.reset(seed=42, options={"bed_capacity": 12, "rho": 0.75, "reward_id": "R3"})
@@ -353,8 +353,10 @@ class TestEnvironmentContract:
         ]:
             m_env = _make_smoke_env(reward_id="R1", manifest_path=manifest_file)
             try:
-                with pytest.raises(ValueError, match="training seed range"):
+                with pytest.raises(ValueError, match="outside the evaluation seed ranges"):
                     m_env.reset(seed=42)
+                with pytest.raises(ValueError, match="outside the evaluation seed ranges"):
+                    m_env.reset(seed=999_999)
                 _obs, m_info = m_env.reset(seed=m_seed)
                 assert m_info["bed_capacity"] == exp_b
                 assert m_info["workload_rho"] == pytest.approx(exp_rho)
@@ -363,7 +365,7 @@ class TestEnvironmentContract:
                 with pytest.raises(ValueError, match="conflicts with manifest"):
                     m_env.reset(seed=m_seed, options={"rho": 0.9})
                 with pytest.raises(ConfigError, match="not found in manifest"):
-                    m_env.reset(seed=999_999)
+                    m_env.reset(seed=m_seed + 1000)
             finally:
                 m_env.close()
 

@@ -339,3 +339,59 @@ To avoid premature freeze claims, Member 2 will coordinate integration tests for
 - **Target:** Member 4 (`src/medialloc/agents/ppo.py`, `src/medialloc/agents/dqn.py`)
 - **Status:** CONFIRMED COMPATIBLE WITH MEMBER 4
 - **Resolution:** Member 4's `run_episode` uses native Gymnasium `truncated` signal without adding `TimeLimit`.
+
+---
+
+# Part III — Member 3 Interface & Integration Requests
+**Initiated by:** Member 3 (Q-Learning Lead)
+**Specification:** MediAlloc v3.3.2
+**Branch:** `feat/q-learning`
+**Status:** Integrated Reference — Requests M3-2 & M3-4 Fulfilled; M3-1, M3-3, M3-5 Tracked
+
+---
+
+### Request M3-1: Approved Q-Learning Hyperparameters & Wave Episode Budgets
+- **Target:** Member 1 (`configs/experiments.yaml`)
+- **Context:** `configs/experiments.yaml` currently sets `q_learning.{alpha, epsilon_start, epsilon_min, epsilon_decay}` and `episode_budget_wave{1,2,3}` to `null`. Member 3 must not modify `configs/experiments.yaml` or invent full-scale training values.
+- **Request:** Once post-freeze throughput benchmarking is complete, populate and approve `q_learning.{alpha, epsilon_start, epsilon_min, epsilon_decay}` and `episode_budget_wave{1,2,3}` in `configs/experiments.yaml` so full-scale Q-Learning Wave runs can execute without provisional overrides.
+
+---
+
+### Request M3-2: Episode Patient Ledger & Occupancy History Exposure
+- **Target:** Member 1 (`src/medialloc/environment.py`)
+- **Context:** `ICUEnvironment` currently discards discharged and deteriorated `Patient` objects from `self.admitted_patients` and `self.queues`, and `step()` / `info` does not return `all_patients` or `hourly_occupancies`. Member 5's `compute_cohort_metrics(all_patients, bed_capacity, total_measured_hours=336, hourly_occupancies=...)` requires full episode patient records and hourly occupancy counts to compute exact `WAR` and right-censored per-class `SLA_k`.
+- **Request:** Expose `env.all_patients` (or `env.get_episode_patients()`) and `env.hourly_occupancies` (or include them in final `info` at `truncated=True`) without breaking existing `ICUEnvironment` contracts.
+
+---
+
+### Request M3-3: Shared Pooled Cohort Metric & SLA Guardrail Helper
+- **Target:** Member 5 (`src/medialloc/metrics.py`, `src/medialloc/evaluation/evaluate_all.py`)
+- **Context:** Multi-scenario validation and test evaluation must pool underlying cohort counts (`n_measured_arrivals`, `weighted_adverse_burden`, per-class `n_adherent`, `n_breached`, `n_censored`, `n_adverse`) across scenarios rather than blindly averaging scenario-level percentages when cohort sizes differ.
+- **Request:** Expose a shared multi-scenario aggregation helper in `src/medialloc/metrics.py` that returns pooled `war`, pooled per-class `sla_adherence_pct`, and the underlying pooled counts compatible with `check_sla_feasibility(..., margin=5.0)`.
+
+---
+
+### Request M3-4: Shared Wave Runner & Checkpoint Loader Integration
+- **Target:** Member 4 (`src/medialloc/training/run_wave.py`, `src/medialloc/training/checkpoint.py`)
+- **Context:**
+  - `run_wave.py` currently restricts `algorithms`, `--algorithms`, and `--selected-algorithm` to `("dqn", "ppo")` and raises `ValueError` for `"q_learning"`.
+  - `checkpoint.py:load_checkpoint()` raises `NotImplementedError` for `metadata.algorithm == "q_learning"`.
+- **Exact Integration Request:**
+  1. In `src/medialloc/training/run_wave.py`:
+     - Add `"q_learning"` to `algorithms`, `--algorithms`, `--selected-algorithm`, and Wave 1 default `("q_learning", "dqn", "ppo")`.
+     - In `_train_single_run(...)`, dispatch `algorithm == "q_learning"` to `medialloc.training.train_q_learning.train_q_learning(QLearningTrainConfig(...), q_learning_cfg=QLearningConfig.from_dict(...), env_factory=env_factory, validation_scenarios=validation_scenarios)` with `output_dir=Path(output_root)/"q_learning"` and `log_dir=Path(log_root)/"q_learning"`.
+     - Preserve all existing DQN and PPO behavior.
+  2. In `src/medialloc/training/checkpoint.py`:
+     - Import `QLearningAgent` from `medialloc.agents.q_learning`.
+     - Support `.npz` suffix in `load_checkpoint()` and dispatch `elif metadata.algorithm == "q_learning": agent = QLearningAgent.load(model_file)`.
+  3. **Contract Note on `run_episode()` `on_step` callback:** `QLearningAgent.update(obs, action, reward, next_obs, terminated, next_mask, *, bed_capacity)` aligns directly with `_common.py:run_episode()`'s `on_step(obs, action, reward, next_obs, is_terminated, next_mask, info)` signature (which validates `action` against the current mask before stepping and passes `is_terminated = bool(terminated)` so horizon truncation at hour 336 still bootstraps).
+
+---
+
+### Request M3-5: Q-Learning Unit & Integration Test Coverage
+- **Target:** Member 2 (`tests/`)
+- **Request:** Add Q-Learning test coverage verifying:
+  1. Exact 2,304-state discretizer (`[0, 2303]`), collision-free bijection, `free_beds` reconstruction across `B in {8, 9, 10, 11, 12}`, queue/wait/arrival boundaries, and shape/`NaN`/`Inf` rejection.
+  2. Valid-action-only exploration and greedy selection, `WAIT`-only states, `gamma = 0.99`, `terminated=True` (no bootstrap) vs. `terminated=False, truncated=True` (masked bootstrap), and seed reproducibility.
+  3. Fixed Priority fallback for `state_visits[s] < 5`, no-fallback ablation (`use_fallback=False`), and zero Q-table / visit-count mutation during inference.
+  4. `.npz` + `metadata.json` save/load round-trip, SLA-guarded validation-only checkpoint selection (`margin=5.0` and `no_feasible_checkpoint` behavior), and unseen-seed inference without retraining.
