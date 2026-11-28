@@ -12,10 +12,20 @@ import numpy as np
 from medialloc.baselines.fixed_priority import fixed_priority_select_action
 
 try:
-    from medialloc.agents._mask_utils import validate_action_mask
+    from medialloc.agents._mask_utils import (
+        validate_action_mask as _shared_validate_action_mask,
+    )
 except ImportError:
-    def validate_action_mask(mask: Any, action_dim: int = 4) -> np.ndarray:
-        """Fallback action-mask validator when Member 4's `_mask_utils` is not yet merged."""
+    _shared_validate_action_mask = None
+
+WAIT_ACTION = 3
+
+
+def validate_action_mask(mask: Any, action_dim: int = 4) -> np.ndarray:
+    """Validate an action mask and enforce the mandatory WAIT (index 3) invariant."""
+    if _shared_validate_action_mask is not None:
+        arr = _shared_validate_action_mask(mask, action_dim=action_dim)
+    else:
         arr = np.asarray(mask, dtype=bool)
         if arr.shape != (action_dim,):
             raise ValueError(
@@ -25,7 +35,12 @@ except ImportError:
             raise ValueError(
                 "Action mask has zero valid actions; at least WAIT must be valid."
             )
-        return arr
+
+    if action_dim <= WAIT_ACTION or not bool(arr[WAIT_ACTION]):
+        raise ValueError(
+            f"Action mask must keep WAIT (action {WAIT_ACTION}) valid; got {arr.tolist()}."
+        )
+    return arr
 
 
 NUM_FREE_BED_BINS = 4
