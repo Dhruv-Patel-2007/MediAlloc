@@ -129,6 +129,22 @@ class ICUEnvironment(gym.Env):
         self.measured_waits: int = 0
         self.next_patient_id: int = 1
         self.arrivals_ring: deque[int] = deque(maxlen=24)
+        self._episode_patients: list[Patient] = []
+        self._hourly_occupancies: list[int] = []
+
+    def get_episode_patients(self) -> list[Patient]:
+        """Return a list of all Patient objects generated in the current episode (burn-in + measured)."""
+        return list(self._episode_patients)
+
+    @property
+    def all_patients(self) -> list[Patient]:
+        """Alias for get_episode_patients() for M3/M5 evaluation compatibility."""
+        return list(self._episode_patients)
+
+    @property
+    def hourly_occupancies(self) -> list[int]:
+        """Return occupied bed count recorded at each measured WAIT transition (length <= 336)."""
+        return list(self._hourly_occupancies)
 
     def action_masks(self) -> np.ndarray:
         """
@@ -293,6 +309,13 @@ class ICUEnvironment(gym.Env):
 
         opts = options or {}
 
+        # Reject boolean values in numeric reset options explicitly
+        for opt_key in ("bed_capacity", "B", "rho", "workload_rho"):
+            if opt_key in opts and isinstance(opts[opt_key], (bool, np.bool_)):
+                raise ValueError(
+                    f"options['{opt_key}'] must be numeric, got boolean {opts[opt_key]!r}."
+                )
+
         # -------------------------------------------------------------
         # PRECEDENCE RULE IMPLEMENTATION:
         # 1. Manifest Mode (Highest): manifest scenario defines B and rho.
@@ -394,6 +417,8 @@ class ICUEnvironment(gym.Env):
         self.measured_waits = 0
         self.next_patient_id = 1
         self.arrivals_ring = deque(maxlen=24)
+        self._episode_patients = []
+        self._hourly_occupancies = []
 
         # Pre-fill arrivals_ring with 24 zeros
         for _ in range(24):
@@ -484,6 +509,7 @@ class ICUEnvironment(gym.Env):
             is_burn_in=is_burn_in,
         )
         self.next_patient_id = next_id
+        self._episode_patients.extend(new_patients)
         for p in new_patients:
             self.queues[p.patient_class.key].append(p)
         return new_patients
@@ -606,7 +632,87 @@ class ICUEnvironment(gym.Env):
             info["patient_id"] = admission_patient.patient_id
             info["patient_class"] = int(admission_patient.patient_class)
 
+        if truncated:
+            info.update(self._compute_final_cohort_metrics())
+
         return info
+
+    def _compute_final_cohort_metrics(self) -> dict[str, Any]:
+        """
+        Compute measured-cohort metrics (excluding burn-in carryover patients)
+        using README §10.1 / §10.3 and Member 5 metrics.py conventions.
+        Fractions (adverse_rate, sla_*, bed_utilization) are returned in [0.0, 1.0].
+        """
+        cohort = [p for p in self._episode_patients if not p.is_burn_in_patient]
+        n_measured = len(cohort)
+
+        adverse_by_class: dict[int, int] = {0: 0, 1: 0, 2: 0}
+        adherent_by_class: dict[int, int] = {0: 0, 1: 0, 2: 0}
+        breached_by_class: dict[int, int] = {0: 0, 1: 0, 2: 0}
+        censored_by_class: dict[int, int] = {0: 0, 1: 0, 2: 0}
+
+        class_keys = ("critical", "urgent", "standard")
+        weights_by_int = {
+            idx: float(self.env_config.class_weights[key])
+            for idx, key in enumerate(class_keys)
+        }
+        thresholds_by_int = {
+            idx: float(self.env_config.T_SLA_k[key])
+            for idx, key in enumerate(class_keys)
+        }
+
+        for p in cohort:
+            c_int = int(p.patient_class)
+            t_sla = thresholds_by_int[c_int]
+            if p.has_deteriorated:
+                adverse_by_class[c_int] += 1
+                breached_by_class[c_int] += 1
+            elif p.is_admitted:
+                if p.waiting_time <= t_sla:
+                    adherent_by_class[c_int] += 1
+                else:
+                    breached_by_class[c_int] += 1
+            else:
+                if p.waiting_time > t_sla:
+                    breached_by_class[c_int] += 1
+                else:
+                    censored_by_class[c_int] += 1
+
+        if n_measured > 0:
+            weighted_adverse = sum(weights_by_int[c] * adverse_by_class[c] for c in (0, 1, 2))
+            war = float(weighted_adverse / n_measured)
+            adverse_rate = float(sum(adverse_by_class.values()) / n_measured)
+        else:
+            war = 0.0
+            adverse_rate = 0.0
+
+        sla_fracs: dict[int, float] = {}
+        for c in (0, 1, 2):
+            denom = adherent_by_class[c] + breached_by_class[c]
+            sla_fracs[c] = float(adherent_by_class[c] / denom) if denom > 0 else 1.0
+
+        if self._hourly_occupancies and self.B > 0:
+            bed_utilization = float(
+                (sum(self._hourly_occupancies) / len(self._hourly_occupancies)) / self.B
+            )
+        else:
+            bed_utilization = 0.0
+
+        return {
+            "war": war,
+            "adverse_rate": adverse_rate,
+            "sla_critical": sla_fracs[0],
+            "sla_urgent": sla_fracs[1],
+            "sla_standard": sla_fracs[2],
+            "bed_utilization": bed_utilization,
+            "cohort_counts": {
+                "measured_arrivals": n_measured,
+                "adverse_by_class": adverse_by_class,
+                "adherent_by_class": adherent_by_class,
+                "breached_by_class": breached_by_class,
+                "right_censored_by_class": censored_by_class,
+            },
+        }
 
     def step(
         self, action: int
@@ -690,6 +796,7 @@ class ICUEnvironment(gym.Env):
         step_reward = reward_breakdown["total"]
 
         # Step 3d: Advance clock & check truncation
+        self._hourly_occupancies.append(len(self.admitted_patients))
         self.measured_waits += 1
         self.current_hour += 1
 
