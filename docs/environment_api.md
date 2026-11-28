@@ -24,7 +24,8 @@ env = make_env(
     B=10,                          # Optional explicit capacity; if None, sampled from {8, 10, 12}
     rho=1.0,                       # Optional explicit offered load; if None, sampled uniformly
     manifest_path=None,            # Path to validation or test scenario manifest
-    E_S_rounded_override=41.3,     # Smoke-test only override when E_S_rounded is null in config
+    E_S_rounded_override=None,     # Optional smoke-test override; configs/environment.yaml provides 41.301977
+    seed_role=None,                # Optional: "training", "evaluation", "validation", "test", or "calibration"
 )
 
 # Standard class aliases:
@@ -52,6 +53,8 @@ mask = env.action_masks()  # np.ndarray shape (4,), dtype=bool
 # mask[k] is True iff free_beds > 0 and queue[k] > 0.
 ```
 
+> **Gymnasium `check_env()` Note:** `ICUEnvironment.step()` strictly enforces state-dependent action masks by raising `ValueError` on invalid admission actions (README §6.2). In `gymnasium.utils.env_checker.check_env()`, `check_step_determinism()` samples `env.action_space.sample()` *before* `env.reset(seed=123)`, which can intermittently raise `ValueError` if the preceding unseeded `check_reset_seed_determinism()` state had a different valid mask. All independent Gymnasium checks (`check_action_space`, `check_observation_space`, `check_reset_seed_determinism`, `check_reset_options`, passive checkers, and state-aware step determinism) pass.
+
 ## 5. Info Dictionary Contract
 Every call to `reset()` and `step()` returns an enriched `info` dictionary satisfying cross-member baseline and agent requirements:
 - `hour` / `simulated_hour`: Current measured simulated hour ($0 \le t \le 336$) representing the active decision state (e.g. $t+1$ after a WAIT transition advances the clock).
@@ -63,3 +66,16 @@ Every call to `reset()` and `step()` returns an enriched `info` dictionary satis
 - `raw_max_wait_hours`: Dictionary `{0: w_max_C, 1: w_max_U, 2: w_max_S}` unclipped waiting hours (enables Severity-Weighted Greedy).
 - `episode_complete`: Strictly represents `bool(terminated or truncated)`.
 - `reward_breakdown`: Detailed component costs.
+
+### Terminal `final_info` Cohort Metrics (`truncated == True`)
+When `episode_complete` (`truncated`) is `True` at hour `336`, `info` additionally includes measured-cohort metrics (excluding `is_burn_in_patient=True`):
+- `war` (`float`): Weighted adverse-event burden per measured arrival ($\sum_k \omega_k N_{\text{adverse},k} / N_{\text{measured\_arrivals}}$).
+- `adverse_rate` (`float` in `[0.0, 1.0]`): Unweighted overall adverse-event fraction.
+- `sla_critical`, `sla_urgent`, `sla_standard` (`float` in `[0.0, 1.0]`): Right-censored SLA adherence fractions per class ($N_{\text{adherent},k} / (N_{\text{adherent},k} + N_{\text{breached},k})$).
+- `bed_utilization` (`float` in `[0.0, 1.0]`): Mean occupied-bed fraction across the 336 measured hours.
+- `cohort_counts` (`dict`): Underlying integer counts (`measured_arrivals`, `adverse_by_class`, `adherent_by_class`, `breached_by_class`, `right_censored_by_class`).
+
+## 6. Episode Patient Ledger & Occupancy History
+`ICUEnvironment` retains every generated `Patient` (without duplication across queue/bed transitions) and records hourly bed occupancy:
+- `env.get_episode_patients() -> list[Patient]` / `env.all_patients`: Returns all `Patient` objects generated in the episode (both burn-in and measured).
+- `env.hourly_occupancies -> list[int]`: Returns occupied bed counts (`len(admitted_patients)`) recorded at each of the 336 measured `WAIT` transitions (after hour $t$'s zero-time admissions and before hour $t+1$'s discharges).

@@ -292,11 +292,29 @@ To avoid premature freeze claims, Member 2 will coordinate integration tests for
 ### Request 1.5: Training Seed Stream Isolation & Inventory
 - **Date:** 2026-11-27
 - **Target:** Member 4 (`src/medialloc/training/_common.py`)
-- **Status:** OPEN (Required for Freeze Gate Certification)
-- **Context:** Member 2's freeze-gate requirement `validate_manifest_disjointness(..., require_full_isolation=True)` raises `ValueError` unless an explicit inventory of training episode seeds is verified disjoint from validation and test manifests.
-- **Proposal:**
-  1. Member 4 ensures `EpisodeSeedStream.next_episode_spec()` generates seeds within $[0, 99999]$ or applies rejection filtering against validation/test sets.
-  2. Member 4 exports an inventory of drawn training episode seeds so Member 2 can certify `fully_isolated=True`.
+- **Status:** **ALIGNED WITH MEMBER 4 (`feat/dqn-ppo` @ `234c3a5` / `044ff13`)**
+- **Resolution:** Member 4 implemented `EpisodeSeedStream` with `seed_max=99999`, `excluded_seeds`, calibration seed exclusion, and training seed inventory export/verification.
+
+---
+
+### Request 1.6: Episode Patient Ledger, Occupancy History & Terminal `final_info` Cohort Metrics
+- **Date:** 2026-11-28
+- **Target:** Members 3, 4, 5 (`evaluate_q_learning.py`, `training/_common.py`, `metrics.py`)
+- **Status:** **IMPLEMENTED BY MEMBER 1 (`feat/env`)**
+- **Resolution:** `ICUEnvironment` now exposes `get_episode_patients()`, `all_patients`, and `hourly_occupancies` (recorded at each of the 336 measured `WAIT` transitions after admissions and before next-hour discharges). At `truncated=True`, `final_info` includes `war`, `adverse_rate`, `sla_critical`, `sla_urgent`, `sla_standard`, `bed_utilization` (fractions in `[0.0, 1.0]`), and `cohort_counts` (excluding burn-in carryover patients).
+- **Unit Conversion Requirement (M4/M5):** `final_info` reports `adverse_rate`, `sla_critical`, `sla_urgent`, `sla_standard`, and `bed_utilization` as unitless fractions in `[0.0, 1.0]`, whereas Member 5's `metrics.py` reports percentages in `[0.0, 100.0]` (e.g., `sla_adherence_pct`). Member 4/5 consumers comparing or displaying `final_info` alongside `metrics.py` percentage outputs must multiply those fraction fields by `100.0` (or compute directly from `cohort_counts` / `get_episode_patients()`).
+
+---
+
+### Request 1.7: Calibration Seed Tier (`[300000, 399999]`), `E_S_rounded: 41.301977` & Permanent M2 Regression Tests
+- **Date:** 2026-11-28
+- **Target:** Member 2 (`src/medialloc/evaluation/calibrate.py`, `tests/`)
+- **Status:** **IMPLEMENTED BY MEMBER 1 (`feat/env`); COORDINATION PENDING M2**
+- **Resolution:**
+  - `configs/scenarios.yaml` and `ScenariosConfig` now enforce 4-tier disjoint seed ranges: `training [0, 99999]`, `validation [100000, 199999]`, `test [200000, 299999]`, and `calibration [300000, 399999]`.
+  - `ICUEnvironment` supports `seed_role="calibration"`, rejects reserved estimator seed `340001` across all episode-seed and manifest paths, and enforces role-specific manifest seed ranges.
+  - `configs/environment.yaml` sets `E_S_rounded: 41.301977` (M2 empirical estimate, N=1,000,000, estimator seed `340001`); hazard parameters remain at README starting values pending M2's hazard calibration and `freeze_record.json`.
+  - **Test Coordination:** Member 1's scratch regression coverage (`scratch/test_calibration_seed_tier.py`, `scratch/test_p0_ledger_metrics.py`, `scratch/test_action_validation_regression.py`, `scratch/test_burnin_timestamp_regression.py`, `scratch/test_wait_hour_regression.py`) should be migrated into M2-owned `tests/` upon branch integration.
 
 ---
 

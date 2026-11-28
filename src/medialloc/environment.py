@@ -42,6 +42,10 @@ from medialloc.observations import build_observation
 from medialloc.action_masks import compute_action_mask
 
 
+CALIBRATION_ESTIMATOR_SEED = 340001
+VALID_SEED_ROLES = frozenset({"training", "evaluation", "validation", "test", "calibration"})
+
+
 class MaskedDiscrete(spaces.Discrete):
     """
     Subclass of Gymnasium Discrete space that samples uniformly among
@@ -80,6 +84,7 @@ class ICUEnvironment(gym.Env):
         manifest_path: Path | str | None = None,
         E_S_rounded_override: float | None = None,
         config_dir: str | Path | None = None,
+        seed_role: str | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__()
@@ -103,6 +108,17 @@ class ICUEnvironment(gym.Env):
         self._fixed_rho = rho
         self._manifest_path = Path(manifest_path) if manifest_path is not None else None
         self._E_S_rounded_override = E_S_rounded_override
+
+        if seed_role is not None and seed_role not in VALID_SEED_ROLES:
+            raise ValueError(f"seed_role must be one of {sorted(VALID_SEED_ROLES)}; got {seed_role!r}")
+        if self._manifest_path is not None:
+            if seed_role in {"training", "calibration"}:
+                raise ValueError(f"seed_role={seed_role!r} cannot be used when manifest_path is set.")
+            self._seed_role: str = seed_role or "evaluation"
+        else:
+            if seed_role in {"evaluation", "validation", "test"}:
+                raise ValueError(f"seed_role={seed_role!r} requires manifest_path to be set.")
+            self._seed_role = seed_role or "training"
 
         # Gymnasium spaces (Decision J.4)
         self.observation_space = spaces.Box(
@@ -129,6 +145,22 @@ class ICUEnvironment(gym.Env):
         self.measured_waits: int = 0
         self.next_patient_id: int = 1
         self.arrivals_ring: deque[int] = deque(maxlen=24)
+        self._episode_patients: list[Patient] = []
+        self._hourly_occupancies: list[int] = []
+
+    def get_episode_patients(self) -> list[Patient]:
+        """Return a list of all Patient objects generated in the current episode (burn-in + measured)."""
+        return list(self._episode_patients)
+
+    @property
+    def all_patients(self) -> list[Patient]:
+        """Alias for get_episode_patients() for M3/M5 evaluation compatibility."""
+        return list(self._episode_patients)
+
+    @property
+    def hourly_occupancies(self) -> list[int]:
+        """Return occupied bed count recorded at each measured WAIT transition (length <= 336)."""
+        return list(self._hourly_occupancies)
 
     def action_masks(self) -> np.ndarray:
         """
@@ -137,34 +169,72 @@ class ICUEnvironment(gym.Env):
         q_counts = {k: len(v) for k, v in self.queues.items()}
         return compute_action_mask(self.free_beds, q_counts)
 
-    def _check_seed_guard(self, seed: int | None, manifest_mode: bool) -> None:
+    def _check_seed_guard(self, seed: int | None, seed_role: str) -> None:
         """
         Strictly guard against cross-contamination of seed tiers (README §9.2).
-        Rejects boolean types and verifies membership against validation/test sets.
+        Enforces strict tier membership for training, calibration, validation, and test roles,
+        and unconditionally rejects the reserved calibration estimator seed (340001).
         """
         if seed is None:
+            if seed_role == "calibration":
+                raise ValueError(
+                    "Calibration seed_role requires an explicit integer seed in "
+                    f"[{self.scenarios_config.calibration_seed_min}, "
+                    f"{self.scenarios_config.calibration_seed_max}] (excluding {CALIBRATION_ESTIMATOR_SEED})."
+                )
             return
 
-        if type(seed) is bool:
-            raise ValueError("Seed must be a valid integer, got boolean.")
+        if isinstance(seed, (bool, np.bool_)):
+            raise ValueError(
+                f"Seed must be a valid integer, got boolean ({type(seed).__name__})."
+            )
+        if not isinstance(seed, (int, np.integer)):
+            raise ValueError(f"Seed must be a valid integer, got {type(seed).__name__}.")
+
+        seed_int = int(seed)
+        if seed_int == CALIBRATION_ESTIMATOR_SEED:
+            raise ValueError(
+                f"Seed {CALIBRATION_ESTIMATOR_SEED} is reserved for the empirical E[S_rounded] "
+                "estimator RNG namespace and cannot be used as an episode seed."
+            )
 
         s_cfg = self.scenarios_config
-        is_val_range = s_cfg.validation_seed_min <= seed <= s_cfg.validation_seed_max
-        is_test_range = s_cfg.test_seed_min <= seed <= s_cfg.test_seed_max
-        is_train_range = s_cfg.training_seed_min <= seed <= s_cfg.training_seed_max
+        is_train = s_cfg.training_seed_min <= seed_int <= s_cfg.training_seed_max
+        is_val = s_cfg.validation_seed_min <= seed_int <= s_cfg.validation_seed_max
+        is_test = s_cfg.test_seed_min <= seed_int <= s_cfg.test_seed_max
+        is_cal = s_cfg.calibration_seed_min <= seed_int <= s_cfg.calibration_seed_max
 
-        if manifest_mode:
-            if is_train_range:
+        if seed_role == "training":
+            if not is_train:
                 raise ValueError(
-                    f"Seed {seed} belongs to the training seed range "
-                    f"[{s_cfg.training_seed_min}, {s_cfg.training_seed_max}], "
-                    "cannot be used in manifest evaluation mode."
+                    f"Seed {seed_int} is outside the training seed range "
+                    f"[{s_cfg.training_seed_min}, {s_cfg.training_seed_max}] "
+                    "and cannot be used for training episodes."
                 )
-        else:
-            if is_val_range or is_test_range:
+        elif seed_role == "calibration":
+            if not is_cal:
                 raise ValueError(
-                    f"Seed {seed} belongs to evaluation seed range (validation/test), "
-                    "cannot be used for training episodes."
+                    f"Seed {seed_int} is outside the calibration seed range "
+                    f"[{s_cfg.calibration_seed_min}, {s_cfg.calibration_seed_max}]."
+                )
+        elif seed_role == "validation":
+            if not is_val:
+                raise ValueError(
+                    f"Seed {seed_int} is outside the validation seed range "
+                    f"[{s_cfg.validation_seed_min}, {s_cfg.validation_seed_max}]."
+                )
+        elif seed_role == "test":
+            if not is_test:
+                raise ValueError(
+                    f"Seed {seed_int} is outside the test seed range "
+                    f"[{s_cfg.test_seed_min}, {s_cfg.test_seed_max}]."
+                )
+        elif seed_role == "evaluation":
+            if not (is_val or is_test):
+                raise ValueError(
+                    f"Seed {seed_int} is outside the evaluation seed ranges "
+                    f"(validation [{s_cfg.validation_seed_min}, {s_cfg.validation_seed_max}] "
+                    f"or test [{s_cfg.test_seed_min}, {s_cfg.test_seed_max}])."
                 )
 
     def _fixed_priority_action(self) -> int:
@@ -210,6 +280,22 @@ class ICUEnvironment(gym.Env):
         if not isinstance(scenarios_raw, list) or len(scenarios_raw) == 0:
             raise ConfigError(f"Manifest at {self._manifest_path} must contain a non-empty 'scenarios' list.")
 
+        # Determine expected manifest seed tier (role-specific validation)
+        s_cfg = self.scenarios_config
+        if self._seed_role in {"validation", "test"}:
+            expected_manifest_tier = self._seed_role
+        else:
+            m_id = str(manifest_data.get("manifest_id", "")).lower() if isinstance(manifest_data, dict) else ""
+            f_name = self._manifest_path.name.lower()
+            is_val_hint = "validation" in m_id or "validation" in f_name
+            is_test_hint = "test" in m_id or "test" in f_name
+            if is_val_hint and not is_test_hint:
+                expected_manifest_tier = "validation"
+            elif is_test_hint and not is_val_hint:
+                expected_manifest_tier = "test"
+            else:
+                expected_manifest_tier = "evaluation"
+
         seen_ids: set[str] = set()
         seen_seeds: set[int] = set()
         matched_scenario: dict[str, Any] | None = None
@@ -235,6 +321,31 @@ class ICUEnvironment(gym.Env):
             sc_seed = sc["scenario_seed"]
             if type(sc_seed) is bool or not isinstance(sc_seed, int):
                 raise ConfigError(f"Scenario seed in '{sc_id}' must be an integer, got {type(sc_seed).__name__}.")
+            if sc_seed == CALIBRATION_ESTIMATOR_SEED:
+                raise ConfigError(
+                    f"Reserved calibration estimator seed {CALIBRATION_ESTIMATOR_SEED} cannot appear in manifest '{sc_id}'."
+                )
+            if expected_manifest_tier == "validation":
+                if not (s_cfg.validation_seed_min <= sc_seed <= s_cfg.validation_seed_max):
+                    raise ConfigError(
+                        f"Validation manifest scenario '{sc_id}' seed {sc_seed} is outside "
+                        f"[{s_cfg.validation_seed_min}, {s_cfg.validation_seed_max}]."
+                    )
+            elif expected_manifest_tier == "test":
+                if not (s_cfg.test_seed_min <= sc_seed <= s_cfg.test_seed_max):
+                    raise ConfigError(
+                        f"Test manifest scenario '{sc_id}' seed {sc_seed} is outside "
+                        f"[{s_cfg.test_seed_min}, {s_cfg.test_seed_max}]."
+                    )
+            else:
+                in_val = s_cfg.validation_seed_min <= sc_seed <= s_cfg.validation_seed_max
+                in_test = s_cfg.test_seed_min <= sc_seed <= s_cfg.test_seed_max
+                if not (in_val or in_test):
+                    raise ConfigError(
+                        f"Evaluation manifest scenario '{sc_id}' seed {sc_seed} must be in "
+                        f"validation [{s_cfg.validation_seed_min}, {s_cfg.validation_seed_max}] "
+                        f"or test [{s_cfg.test_seed_min}, {s_cfg.test_seed_max}]."
+                    )
             if sc_seed in seen_seeds:
                 raise ConfigError(f"Duplicate scenario_seed '{sc_seed}' found in {self._manifest_path}.")
             seen_seeds.add(sc_seed)
@@ -281,17 +392,25 @@ class ICUEnvironment(gym.Env):
         and generates initial arrivals for hour 0.
         Enforces strict precedence across manifest, pinned constructor, and options.
         """
-        super().reset(seed=seed)
         manifest_mode = self._manifest_path is not None
-        self._check_seed_guard(seed, manifest_mode)
-        self._current_seed = seed
+        self._check_seed_guard(seed, self._seed_role)
+        seed_int = int(seed) if seed is not None else None
+        super().reset(seed=seed_int)
+        self._current_seed = seed_int
 
-        if seed is not None:
-            self.rng = np.random.default_rng(seed)
+        if seed_int is not None:
+            self.rng = np.random.default_rng(seed_int)
         else:
             self.rng = np.random.default_rng()
 
         opts = options or {}
+
+        # Reject boolean values in numeric reset options explicitly
+        for opt_key in ("bed_capacity", "B", "rho", "workload_rho"):
+            if opt_key in opts and isinstance(opts[opt_key], (bool, np.bool_)):
+                raise ValueError(
+                    f"options['{opt_key}'] must be numeric, got boolean {opts[opt_key]!r}."
+                )
 
         # -------------------------------------------------------------
         # PRECEDENCE RULE IMPLEMENTATION:
@@ -303,7 +422,7 @@ class ICUEnvironment(gym.Env):
         # -------------------------------------------------------------
 
         if manifest_mode:
-            scenario = self._load_manifest_scenario(seed=seed)
+            scenario = self._load_manifest_scenario(seed=seed_int)
             manifest_B = int(scenario["bed_capacity"])
             manifest_rho = float(scenario["workload_rho"])
 
@@ -394,6 +513,8 @@ class ICUEnvironment(gym.Env):
         self.measured_waits = 0
         self.next_patient_id = 1
         self.arrivals_ring = deque(maxlen=24)
+        self._episode_patients = []
+        self._hourly_occupancies = []
 
         # Pre-fill arrivals_ring with 24 zeros
         for _ in range(24):
@@ -484,6 +605,7 @@ class ICUEnvironment(gym.Env):
             is_burn_in=is_burn_in,
         )
         self.next_patient_id = next_id
+        self._episode_patients.extend(new_patients)
         for p in new_patients:
             self.queues[p.patient_class.key].append(p)
         return new_patients
@@ -606,7 +728,87 @@ class ICUEnvironment(gym.Env):
             info["patient_id"] = admission_patient.patient_id
             info["patient_class"] = int(admission_patient.patient_class)
 
+        if truncated:
+            info.update(self._compute_final_cohort_metrics())
+
         return info
+
+    def _compute_final_cohort_metrics(self) -> dict[str, Any]:
+        """
+        Compute measured-cohort metrics (excluding burn-in carryover patients)
+        using README §10.1 / §10.3 and Member 5 metrics.py conventions.
+        Fractions (adverse_rate, sla_*, bed_utilization) are returned in [0.0, 1.0].
+        """
+        cohort = [p for p in self._episode_patients if not p.is_burn_in_patient]
+        n_measured = len(cohort)
+
+        adverse_by_class: dict[int, int] = {0: 0, 1: 0, 2: 0}
+        adherent_by_class: dict[int, int] = {0: 0, 1: 0, 2: 0}
+        breached_by_class: dict[int, int] = {0: 0, 1: 0, 2: 0}
+        censored_by_class: dict[int, int] = {0: 0, 1: 0, 2: 0}
+
+        class_keys = ("critical", "urgent", "standard")
+        weights_by_int = {
+            idx: float(self.env_config.class_weights[key])
+            for idx, key in enumerate(class_keys)
+        }
+        thresholds_by_int = {
+            idx: float(self.env_config.T_SLA_k[key])
+            for idx, key in enumerate(class_keys)
+        }
+
+        for p in cohort:
+            c_int = int(p.patient_class)
+            t_sla = thresholds_by_int[c_int]
+            if p.has_deteriorated:
+                adverse_by_class[c_int] += 1
+                breached_by_class[c_int] += 1
+            elif p.is_admitted:
+                if p.waiting_time <= t_sla:
+                    adherent_by_class[c_int] += 1
+                else:
+                    breached_by_class[c_int] += 1
+            else:
+                if p.waiting_time > t_sla:
+                    breached_by_class[c_int] += 1
+                else:
+                    censored_by_class[c_int] += 1
+
+        if n_measured > 0:
+            weighted_adverse = sum(weights_by_int[c] * adverse_by_class[c] for c in (0, 1, 2))
+            war = float(weighted_adverse / n_measured)
+            adverse_rate = float(sum(adverse_by_class.values()) / n_measured)
+        else:
+            war = 0.0
+            adverse_rate = 0.0
+
+        sla_fracs: dict[int, float] = {}
+        for c in (0, 1, 2):
+            denom = adherent_by_class[c] + breached_by_class[c]
+            sla_fracs[c] = float(adherent_by_class[c] / denom) if denom > 0 else 1.0
+
+        if self._hourly_occupancies and self.B > 0:
+            bed_utilization = float(
+                (sum(self._hourly_occupancies) / len(self._hourly_occupancies)) / self.B
+            )
+        else:
+            bed_utilization = 0.0
+
+        return {
+            "war": war,
+            "adverse_rate": adverse_rate,
+            "sla_critical": sla_fracs[0],
+            "sla_urgent": sla_fracs[1],
+            "sla_standard": sla_fracs[2],
+            "bed_utilization": bed_utilization,
+            "cohort_counts": {
+                "measured_arrivals": n_measured,
+                "adverse_by_class": adverse_by_class,
+                "adherent_by_class": adherent_by_class,
+                "breached_by_class": breached_by_class,
+                "right_censored_by_class": censored_by_class,
+            },
+        }
 
     def step(
         self, action: int
@@ -690,6 +892,7 @@ class ICUEnvironment(gym.Env):
         step_reward = reward_breakdown["total"]
 
         # Step 3d: Advance clock & check truncation
+        self._hourly_occupancies.append(len(self.admitted_patients))
         self.measured_waits += 1
         self.current_hour += 1
 
@@ -746,6 +949,7 @@ def make_env(
     manifest_path: Path | str | None = None,
     config_dir: str | Path | None = None,
     E_S_rounded_override: float | None = None,
+    seed_role: str | None = None,
     **kwargs: Any,
 ) -> ICUEnvironment:
     """
@@ -758,6 +962,7 @@ def make_env(
         manifest_path=manifest_path,
         config_dir=config_dir,
         E_S_rounded_override=E_S_rounded_override,
+        seed_role=seed_role,
         **kwargs,
     )
 

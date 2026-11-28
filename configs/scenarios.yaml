@@ -56,6 +56,12 @@ validation_seed_max: 199999
 test_seed_min: 200000
 test_seed_max: 299999
 
+# Calibration seeds: used strictly by Member 2 in calibration mode (calibrate.py).
+# Estimator seed 340001 belongs to a separate estimator RNG namespace and must
+# never be used as a calibration episode seed or added to scenario manifests.
+calibration_seed_min: 300000
+calibration_seed_max: 399999
+
 # ---------------------------------------------------------------------------
 # Scenario Manifest Paths (Member 2 generates these files)
 # ---------------------------------------------------------------------------

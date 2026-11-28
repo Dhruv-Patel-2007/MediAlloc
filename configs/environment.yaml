@@ -36,10 +36,9 @@ mu_k:                    # Nominal mean stays (hours); used for feature f_11 (ob
   standard: 24.0         # README §4.3: 24 h
 
 # Empirical class-mixed mean stay AFTER ceiling rounding.
-# NULL until Member 2 measures it in calibrate.py and records it in freeze_record.json.
+# Measured by Member 2 from N=1,000,000 samples using estimator seed 340001.
 # Used ONLY for arrival rate: lambda = rho * B / E_S_rounded (§4.4).
-# README: "Member 2 must empirically measure E[S_rounded] from the exact sampler."
-E_S_rounded: null        # ← DO NOT GUESS; leave null until Member 2 provides value
+E_S_rounded: 41.301977
 
 # ---------------------------------------------------------------------------
 # Observation Space (§6.1)
