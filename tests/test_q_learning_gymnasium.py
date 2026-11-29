@@ -434,3 +434,198 @@ def test_epsilon_schedule_decays_once_per_episode_and_not_during_inference(
     assert len(decay_calls) == 3
     eps_after = QLearningAgent.load(train_res["final_checkpoint_path"]).epsilon
     assert np.isclose(eps_after, eps_before, atol=1e-12)
+
+
+# ---------------------------------------------------------------------------
+# TEST 7 — Official Member 5 pooled metrics integration
+# ---------------------------------------------------------------------------
+
+
+def _patient_record(
+    patient_class: int,
+    *,
+    waiting_time: float,
+    is_admitted: bool,
+    has_deteriorated: bool,
+    arrival_hour: int = 10,
+) -> dict[str, Any]:
+    return {
+        "patient_class": patient_class,
+        "arrival_hour": arrival_hour,
+        "waiting_time": waiting_time,
+        "is_admitted": is_admitted,
+        "has_deteriorated": has_deteriorated,
+        "is_burn_in_patient": arrival_hour < 0,
+    }
+
+
+class _LedgerMockEnv(_TinyDeterministicEnv):
+    """Mock environment exposing M1 patient ledger and 336-hour occupancy history."""
+
+    def __init__(
+        self,
+        B: int = 10,
+        reward_id: str = "R1",
+        patients_by_capacity: dict[int, list[dict[str, Any]]] | None = None,
+        occ_by_capacity: dict[int, list[int]] | None = None,
+        **_kwargs: Any,
+    ) -> None:
+        super().__init__(B=B, reward_id=reward_id)
+        self._patients_by_capacity = patients_by_capacity or {}
+        self._occ_by_capacity = occ_by_capacity or {}
+
+    def get_episode_patients(self) -> list[dict[str, Any]]:
+        return list(self._patients_by_capacity.get(self.B, []))
+
+    @property
+    def hourly_occupancies(self) -> list[int]:
+        return list(self._occ_by_capacity.get(self.B, [0] * 336))
+
+
+def test_pooled_metrics_single_scenario_behavior() -> None:
+    metrics_mod = pytest.importorskip(
+        "medialloc.metrics",
+        reason="M5 metrics module is not present on standalone feat/q-learning.",
+    )
+    pytest.importorskip(
+        "medialloc.training._common",
+        reason="M4 _common module is not present on standalone feat/q-learning.",
+    )
+    from medialloc.evaluation.evaluate_q_learning import evaluate_q_learning_scenarios
+
+    # 1 scenario: 2 Critical (1 adherent, 1 deteriorated -> WAR=3/2=1.5, Crit SLA=50%)
+    patients = [
+        _patient_record(0, waiting_time=1.0, is_admitted=True, has_deteriorated=False),
+        _patient_record(0, waiting_time=3.0, is_admitted=False, has_deteriorated=True),
+    ]
+    occ = [5] * 336
+
+    res = evaluate_q_learning_scenarios(
+        policy_selector=lambda _o, _m, _b: 3,
+        env_factory=lambda **kw: _LedgerMockEnv(
+            patients_by_capacity={10: patients},
+            occ_by_capacity={10: occ},
+            **kw,
+        ),
+        scenarios=[{"seed": 200001, "B": 10, "rho": 0.8}],
+    )
+    assert res["cohort_metrics_available"] is True
+    assert res["bed_utilization_available"] is True
+    assert res["n_measured_arrivals"] == 2
+    assert np.isclose(res["pooled_war"], 1.5, atol=1e-6)
+    assert np.isclose(res["pooled_sla_adherence_pct"]["critical"], 50.0, atol=1e-6)
+    assert np.isclose(res["pooled_bed_utilization_pct"], 50.0, atol=1e-6)
+    assert res["cohort_counts"]["adverse_by_class"]["critical"] == 1
+    assert "pooled_wait_times_hours" in res
+    assert callable(metrics_mod.compute_pooled_cohort_metrics)
+
+
+def test_pooled_metrics_differing_counts_and_capacities_avoid_averaging_bias(
+    tmp_path: Path,
+) -> None:
+    pytest.importorskip(
+        "medialloc.metrics",
+        reason="M5 metrics module is not present on standalone feat/q-learning.",
+    )
+    pytest.importorskip(
+        "medialloc.training._common",
+        reason="M4 _common module is not present on standalone feat/q-learning.",
+    )
+    ckpt_mod = pytest.importorskip(
+        "medialloc.training.checkpoint",
+        reason="M4 checkpoint module is not present on standalone feat/q-learning.",
+    )
+    from medialloc.evaluation.evaluate_q_learning import evaluate_q_learning
+
+    # Scenario 1 (B=8): 1 Urgent adherent (SLA=100%, WAR=0.0), occupancy 4/8 = 50%
+    sc1_patients = [
+        _patient_record(1, waiting_time=2.0, is_admitted=True, has_deteriorated=False),
+    ]
+    # Scenario 2 (B=12): 9 Urgent deteriorated (SLA=0%, WAR=2.0), occupancy 9/12 = 75%
+    sc2_patients = [
+        _patient_record(1, waiting_time=8.0, is_admitted=False, has_deteriorated=True)
+        for _ in range(9)
+    ]
+    # Pooled Urgent SLA = 1 / 10 = 10% (naive scenario average would be 50%)
+    # Pooled WAR = 18 / 10 = 1.8 (naive scenario average would be 1.0)
+    # Pooled Bed Util = (336*4 + 336*9) / (336*8 + 336*12) * 100 = 13/20 * 100 = 65.0% (naive avg 62.5%)
+
+    agent = QLearningAgent(QLearningConfig.provisional_smoke_defaults(seed=7))
+    model_path = tmp_path / "expA_R1_seed7.npz"
+    meta = ckpt_mod.build_checkpoint_metadata(
+        algorithm="q_learning",
+        reward_id="R1",
+        experiment="A",
+        training_run_seed=7,
+        training_episodes_completed=1,
+        training_steps=2,
+        model_path=model_path,
+        training_complete=True,
+    )
+    saved_model, _ = ckpt_mod.save_checkpoint(agent, model_path, meta)
+
+    eval_out = evaluate_q_learning(
+        saved_model,
+        env_factory=lambda **kw: _LedgerMockEnv(
+            patients_by_capacity={8: sc1_patients, 12: sc2_patients},
+            occ_by_capacity={8: [4] * 336, 12: [9] * 336},
+            **kw,
+        ),
+        scenarios=[
+            {"seed": 200001, "B": 8, "rho": 0.7},
+            {"seed": 200002, "B": 12, "rho": 1.1},
+        ],
+        require_training_complete=True,
+    )
+
+    assert eval_out["cohort_metrics_available"] is True
+    assert eval_out["bed_utilization_available"] is True
+    assert eval_out["n_measured_arrivals"] == 10
+    assert np.isclose(eval_out["pooled_war"], 1.8, atol=1e-6)
+    assert np.isclose(eval_out["pooled_sla_adherence_pct"]["urgent"], 10.0, atol=1e-6)
+    assert np.isclose(eval_out["pooled_bed_utilization_pct"], 65.0, atol=1e-6)
+    assert eval_out["total_occupied_bed_hours"] == 336 * 13
+    assert eval_out["total_available_bed_hours"] == 336 * 20
+    assert eval_out["cohort_counts"]["adverse_by_class"]["urgent"] == 9
+    assert eval_out["cohort_counts"]["adherent_by_class"]["urgent"] == 1
+
+
+def test_pooled_bed_utilization_numpy_int_and_rejects_non_integer() -> None:
+    pytest.importorskip(
+        "medialloc.metrics",
+        reason="M5 metrics module is not present on standalone feat/q-learning.",
+    )
+    pytest.importorskip(
+        "medialloc.training._common",
+        reason="M4 _common module is not present on standalone feat/q-learning.",
+    )
+    from medialloc.evaluation.evaluate_q_learning import evaluate_q_learning_scenarios
+
+    patients = [_patient_record(0, waiting_time=1.0, is_admitted=True, has_deteriorated=False)]
+    np_occ = [np.int64(5)] * 336
+
+    class _NpCapEnv(_LedgerMockEnv):
+        def __init__(self, B: int = 10, **kw: Any) -> None:
+            super().__init__(B=B, patients_by_capacity={10: patients}, occ_by_capacity={10: np_occ}, **kw)
+            self.B = np.int64(10)  # type: ignore[assignment]
+
+    res = evaluate_q_learning_scenarios(
+        policy_selector=lambda _o, _m, _b: 3,
+        env_factory=_NpCapEnv,
+        scenarios=[{"seed": 200001, "B": 10, "rho": 0.8}],
+    )
+    assert res["bed_utilization_available"] is True
+    assert np.isclose(res["pooled_bed_utilization_pct"], 50.0, atol=1e-6)
+
+    # Non-integer float occupancy must raise ValueError instead of silently truncating
+    bad_float_occ: list[Any] = [4.7] + [5] * 335
+    with pytest.raises(ValueError, match="integer"):
+        evaluate_q_learning_scenarios(
+            policy_selector=lambda _o, _m, _b: 3,
+            env_factory=lambda **kw: _LedgerMockEnv(
+                patients_by_capacity={10: patients},
+                occ_by_capacity={10: bad_float_occ},
+                **kw,
+            ),
+            scenarios=[{"seed": 200001, "B": 10, "rho": 0.8}],
+        )
