@@ -128,6 +128,8 @@ class ICUEnvironment(gym.Env):
 
         # Episode state variables
         self.rng: np.random.Generator = np.random.default_rng()
+        self.arrival_rng: np.random.Generator = np.random.default_rng()
+        self.hazard_rng: np.random.Generator = np.random.default_rng()
         self.B: int = self._fixed_B if self._fixed_B is not None else 10
         self.rho: float = self._fixed_rho if self._fixed_rho is not None else 1.0
         self._current_seed: int | None = None
@@ -398,10 +400,11 @@ class ICUEnvironment(gym.Env):
         super().reset(seed=seed_int)
         self._current_seed = seed_int
 
-        if seed_int is not None:
-            self.rng = np.random.default_rng(seed_int)
-        else:
-            self.rng = np.random.default_rng()
+        seed_seq = np.random.SeedSequence(seed_int)
+        arrival_seq, hazard_seq = seed_seq.spawn(2)
+        self.rng = np.random.default_rng(seed_seq)
+        self.arrival_rng = np.random.default_rng(arrival_seq)
+        self.hazard_rng = np.random.default_rng(hazard_seq)
 
         opts = options or {}
 
@@ -498,7 +501,7 @@ class ICUEnvironment(gym.Env):
             self.reward_id = r_opt
 
         self.arrival_gen = ArrivalGenerator(
-            rng=self.rng,
+            rng=self.arrival_rng,
             rho=self.rho,
             B=self.B,
             env_config=self.env_config,
@@ -569,7 +572,7 @@ class ICUEnvironment(gym.Env):
             for k in ("critical", "urgent", "standard"):
                 all_waiting.extend(self.queues[k])
             surviving, deteriorated, _ = sample_adverse_events(
-                all_waiting, self.rng, self.env_config
+                all_waiting, self.hazard_rng, self.env_config
             )
             self.queues = {"critical": [], "urgent": [], "standard": []}
             for p in surviving:
@@ -865,7 +868,7 @@ class ICUEnvironment(gym.Env):
             all_waiting.extend(self.queues[k])
 
         surviving, deteriorated, adverse_counts = sample_adverse_events(
-            all_waiting, self.rng, self.env_config
+            all_waiting, self.hazard_rng, self.env_config
         )
         self.queues = {"critical": [], "urgent": [], "standard": []}
         for p in surviving:
