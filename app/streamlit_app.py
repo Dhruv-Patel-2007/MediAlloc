@@ -1,0 +1,1196 @@
+"""
+app/streamlit_app.py — MediAlloc v3.3.2
+
+7-Page Interactive Decision-Support & Policy Evaluation Dashboard.
+Specification: README v3.3.2 §11.1, §11.2.
+
+Pages:
+  1. Overview & Clinical Safety Disclaimer
+  2. Simulation Setup & Metadata Validation
+  3. Live / Replay Simulation
+  4. Policy Comparison (RL vs. 5 Baselines)
+  5. Comprehensive Performance Metrics
+  6. Training Convergence & Generalization Results
+  7. MDP Methodology, Event Order & Limitations
+"""
+
+from __future__ import annotations
+
+import json
+import random
+from pathlib import Path
+from typing import Any
+
+import streamlit as st
+import pandas as pd
+
+# ─── Constants ───────────────────────────────────────────────────────────────
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+RESULTS_DIR = REPO_ROOT / "results"
+TABLES_DIR = RESULTS_DIR / "tables"
+FIGURES_DIR = RESULTS_DIR / "figures"
+MANIFESTS_DIR = REPO_ROOT / "data" / "scenario_manifests"
+
+REWARD_IDS = ("R1", "R2", "R3")
+SEED_BOUNDS_BY_ROLE: dict[str, tuple[int, int]] = {
+    "training": (0, 99999),
+    "validation": (100000, 199999),
+    "test": (200000, 299999),
+}
+RESERVED_ESTIMATOR_SEED = 340001
+MANIFEST_PATHS_BY_ROLE: dict[str, Path] = {
+    "validation": MANIFESTS_DIR / "validation_manifest.json",
+    "test": MANIFESTS_DIR / "test_manifest.json",
+}
+
+POLICY_DISPLAY_NAMES = {
+    "random_valid":    "Random-Valid",
+    "fcfs":            "FCFS",
+    "fixed_priority":  "Fixed Priority",
+    "severity_greedy": "Severity-Weighted Greedy",
+    "reservation":     "Reservation",
+    "q_learning":      "Tabular Q-Learning",
+    "dqn":             "DQN",
+    "ppo":             "MaskablePPO",
+}
+
+POLICY_TYPES = {
+    "random_valid":    "Baseline",
+    "fcfs":            "Baseline",
+    "fixed_priority":  "Baseline",
+    "severity_greedy": "Baseline",
+    "reservation":     "Baseline",
+    "q_learning":      "RL Agent",
+    "dqn":             "RL Agent",
+    "ppo":             "RL Agent",
+}
+
+CLASS_COLORS = {
+    "Critical": "#e53935",
+    "Urgent":   "#fb8c00",
+    "Standard": "#43a047",
+}
+
+# ─── Custom CSS ──────────────────────────────────────────────────────────────
+
+CUSTOM_CSS = """
+<style>
+/* ── Sidebar ── */
+[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #0d1b2a 0%, #1b2838 100%);
+}
+[data-testid="stSidebar"] * { color: #e0e0e0 !important; }
+[data-testid="stSidebarNav"] { display: none; }
+
+/* ── Main area ── */
+.main .block-container { padding-top: 1.5rem; }
+
+/* ── Metric cards ── */
+div[data-testid="metric-container"] {
+    background: #1e2d3d;
+    border: 1px solid #2e4057;
+    border-radius: 10px;
+    padding: 12px 16px;
+}
+div[data-testid="metric-container"] label { color: #90caf9 !important; font-size: 0.75rem; }
+div[data-testid="metric-container"] [data-testid="metric-value"] {
+    color: #ffffff !important;
+    font-size: 1.6rem;
+    font-weight: 700;
+}
+div[data-testid="metric-container"] [data-testid="metric-delta"] { font-size: 0.75rem; }
+
+/* ── Section header underline ── */
+.section-header {
+    border-left: 4px solid #1565c0;
+    padding-left: 12px;
+    margin-bottom: 0.5rem;
+}
+
+/* ── Class badge ── */
+.badge-critical { background:#e53935; color:#fff; padding:3px 10px; border-radius:12px; font-size:0.8rem; font-weight:600; }
+.badge-urgent   { background:#fb8c00; color:#fff; padding:3px 10px; border-radius:12px; font-size:0.8rem; font-weight:600; }
+.badge-standard { background:#43a047; color:#fff; padding:3px 10px; border-radius:12px; font-size:0.8rem; font-weight:600; }
+
+/* ── Info box ── */
+.info-box {
+    background: #0d2137;
+    border: 1px solid #1565c0;
+    border-radius: 8px;
+    padding: 14px 18px;
+    margin: 6px 0;
+    font-size: 0.9rem;
+}
+
+/* ── Step box for methodology ── */
+.step-box {
+    background: #0a1929;
+    border-left: 4px solid #1976d2;
+    border-radius: 4px;
+    padding: 10px 16px;
+    margin: 6px 0;
+}
+</style>
+"""
+
+
+# ─── Helpers ─────────────────────────────────────────────────────────────────
+
+def load_checkpoint_metadata(metadata_path: Path) -> dict[str, Any] | None:
+    """Validate and load checkpoint companion metadata.json."""
+    if not metadata_path.exists():
+        return None
+    try:
+        with open(metadata_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def validate_metadata(metadata: dict[str, Any]) -> tuple[bool, list[str]]:
+    """
+    Validate metadata against MediAlloc v3.3.2 schema.
+    Returns (is_valid, list_of_errors).
+    """
+    required_keys = [
+        "algorithm", "reward_id", "experiment", "training_run_seed",
+        "observation_version", "environment_version",
+        "trained_beds", "validated_beds",
+    ]
+    errors = []
+    for k in required_keys:
+        if k not in metadata:
+            errors.append(f"Missing required key: '{k}'")
+
+    if metadata.get("environment_version") != "3.3.2":
+        errors.append(
+            f"Environment version mismatch: expected '3.3.2', "
+            f"got '{metadata.get('environment_version')}'"
+        )
+    if metadata.get("observation_version") != "1.1":
+        errors.append(
+            f"Observation schema mismatch: expected '1.1', "
+            f"got '{metadata.get('observation_version')}'"
+        )
+    return len(errors) == 0, errors
+
+
+def load_policy_table() -> pd.DataFrame | None:
+    """Load policy_comparison.csv; return None if not found."""
+    p = TABLES_DIR / "policy_comparison.csv"
+    if not p.exists():
+        return None
+    return pd.read_csv(p)
+
+
+def _war_color(val: float) -> str:
+    """Return CSS color for WAR value (lower = greener)."""
+    if val < 0.55:
+        return "color:#43a047; font-weight:700"
+    if val < 0.65:
+        return "color:#fb8c00; font-weight:700"
+    return "color:#e53935; font-weight:700"
+
+
+def validate_live_seed(seed: int, seed_role: str) -> int:
+    """Validate that an integer seed matches the declared seed_role tier."""
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError(f"Scenario seed must be an integer, got {type(seed).__name__}.")
+    if seed_role not in SEED_BOUNDS_BY_ROLE:
+        raise ValueError(
+            f"Unsupported live seed_role {seed_role!r}; expected one of {sorted(SEED_BOUNDS_BY_ROLE)}."
+        )
+    if seed == RESERVED_ESTIMATOR_SEED:
+        raise ValueError(
+            f"Seed {RESERVED_ESTIMATOR_SEED} is reserved for E[S_rounded] calibration estimation."
+        )
+    low, high = SEED_BOUNDS_BY_ROLE[seed_role]
+    if not (low <= seed <= high):
+        raise ValueError(
+            f"Seed {seed} is outside the valid {seed_role} seed range [{low}, {high}]."
+        )
+    return int(seed)
+
+
+def load_manifest_scenarios(manifest_path: Path | str) -> list[dict[str, Any]]:
+    """Load and validate a scenario list from a MediAlloc JSON manifest."""
+    path = Path(manifest_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Scenario manifest not found: {path}")
+    with path.open("r", encoding="utf-8") as fh:
+        payload = json.load(fh)
+    scenarios = payload.get("scenarios") if isinstance(payload, dict) else payload
+    if not isinstance(scenarios, list) or len(scenarios) == 0:
+        raise ValueError(f"Manifest {path} does not contain a non-empty 'scenarios' list.")
+    return scenarios
+
+
+def close_live_environment(env: Any) -> None:
+    """Safely close an active Gymnasium environment instance if present."""
+    if env is not None and hasattr(env, "close"):
+        try:
+            env.close()
+        except Exception:
+            pass
+
+
+def create_live_environment(
+    *,
+    reward_id: str = "R1",
+    seed_role: str = "training",
+    B: int | None = None,
+    rho: float | None = None,
+    seed: int = 42,
+    manifest_path: Path | str | None = None,
+    E_S_rounded_override: float | None = None,
+    previous_env: Any = None,
+) -> tuple[Any, Any, dict[str, Any]]:
+    """Close any previous live environment and instantiate+reset ICUEnvironment using the M1 API."""
+    close_live_environment(previous_env)
+
+    if reward_id not in REWARD_IDS:
+        raise ValueError(f"reward_id must be one of {REWARD_IDS}; got {reward_id!r}.")
+    validated_seed = validate_live_seed(int(seed), seed_role)
+
+    from medialloc.environment import ICUEnvironment
+
+    if seed_role == "training":
+        if manifest_path is not None:
+            raise ValueError("seed_role='training' must not specify manifest_path.")
+        resolved_b = 10 if B is None else int(B)
+        resolved_rho = 1.0 if rho is None else float(rho)
+        env = ICUEnvironment(
+            reward_id=reward_id,
+            B=resolved_b,
+            rho=resolved_rho,
+            manifest_path=None,
+            seed_role="training",
+            E_S_rounded_override=E_S_rounded_override,
+        )
+    else:
+        if manifest_path is None:
+            raise ValueError(f"seed_role={seed_role!r} requires a valid manifest_path.")
+        env = ICUEnvironment(
+            reward_id=reward_id,
+            B=None,
+            rho=None,
+            manifest_path=Path(manifest_path),
+            seed_role=seed_role,
+            E_S_rounded_override=E_S_rounded_override,
+        )
+
+    try:
+        obs, info = env.reset(seed=validated_seed)
+    except Exception:
+        close_live_environment(env)
+        raise
+    return env, obs, info
+
+
+def style_comparison_dataframe(
+    tbl: pd.DataFrame,
+    style_fn: Any,
+    subset: list[str],
+) -> Any:
+    """Apply cell styling cleanly using non-deprecated pandas Styler.map with 2.0.x fallback."""
+    styler = tbl.style
+    if hasattr(styler, "map"):
+        return styler.map(style_fn, subset=subset)
+    return styler.applymap(style_fn, subset=subset)
+
+
+# ─── Page 1 ──────────────────────────────────────────────────────────────────
+
+def render_overview():
+    st.markdown("<h1 style='color:#90caf9'>🏥 MediAlloc</h1>", unsafe_allow_html=True)
+    st.markdown(
+        "<p style='color:#78909c; font-size:1.05rem; margin-top:-8px'>"
+        "ICU Bed Allocation Decision-Support System &nbsp;·&nbsp; Specification v3.3.2 &nbsp;·&nbsp; "
+        "Reinforcement Learning &amp; Baseline Benchmark</p>",
+        unsafe_allow_html=True,
+    )
+
+    st.warning(
+        "⚠️ **Clinical & Research Safety Disclaimer** — MediAlloc is a synthetic "
+        "operations-research and educational simulation. It uses synthetically generated patients "
+        "and mathematical assumptions. It is **not** a clinical decision-support system, does not "
+        "use real patient records, and must **not** be used to allocate real ICU beds or prioritise "
+        "real patients. Strong simulation performance does not establish clinical effectiveness or safety."
+    )
+
+    # ── Patient Classes ──
+    st.markdown("### Patient Priority Classes")
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        st.markdown(
+            "<div class='info-box'>"
+            "<span class='badge-critical'>CRITICAL</span><br><br>"
+            "<b>Weight ω<sub>C</sub> = 3</b><br>"
+            "Nominal stay: 72 h<br>"
+            "SLA threshold: <b>2 h</b><br>"
+            "Arrival share: 20 %"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+    with c2:
+        st.markdown(
+            "<div class='info-box'>"
+            "<span class='badge-urgent'>URGENT</span><br><br>"
+            "<b>Weight ω<sub>U</sub> = 2</b><br>"
+            "Nominal stay: 48 h<br>"
+            "SLA threshold: <b>6 h</b><br>"
+            "Arrival share: 30 %"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+    with c3:
+        st.markdown(
+            "<div class='info-box'>"
+            "<span class='badge-standard'>STANDARD</span><br><br>"
+            "<b>Weight ω<sub>S</sub> = 1</b><br>"
+            "Nominal stay: 24 h<br>"
+            "SLA threshold: <b>12 h</b><br>"
+            "Arrival share: 50 %"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
+    st.markdown("---")
+
+    # ── MDP Overview ──
+    col_left, col_right = st.columns([1, 1])
+    with col_left:
+        st.markdown("### MDP Formulation")
+        st.markdown(
+            "| Component | Description |\n"
+            "|-----------|-------------|\n"
+            "| **State** | 13-D observation vector (beds, queues, ages, SLA flags) |\n"
+            "| **Action** | Admit class C / U / S, or WAIT |\n"
+            "| **Reward** | Weighted Adverse Rate (WAR) + SLA penalty |\n"
+            "| **Horizon** | 336 simulated hours (14 days) |\n"
+            "| **Discount** | γ = 0.99 |\n"
+            "| **Env ver.** | 3.3.2 |\n"
+        )
+    with col_right:
+        st.markdown("### Evaluated Policies")
+        st.markdown(
+            "| # | Policy | Type |\n"
+            "|---|--------|------|\n"
+            "| 1 | Random-Valid | Baseline |\n"
+            "| 2 | FCFS | Baseline |\n"
+            "| 3 | Fixed Priority | Baseline (reference) |\n"
+            "| 4 | Severity-Weighted Greedy | Baseline |\n"
+            "| 5 | Reservation | Baseline |\n"
+            "| 6 | Tabular Q-Learning | RL Agent |\n"
+            "| 7 | Deep Q-Network (DQN) | RL Agent |\n"
+            "| 8 | MaskablePPO | RL Agent |\n"
+        )
+
+    st.info(
+        "💡 **Key metric:** WAR (Weighted Adverse Rate) — lower is strictly better. "
+        "An RL policy passes the SLA guardrail only if its per-class SLA adherence "
+        "stays within 5 pp of Fixed Priority on every class."
+    )
+
+
+# ─── Page 2 ──────────────────────────────────────────────────────────────────
+
+def render_simulation_setup():
+    st.markdown("<h2 class='section-header'>⚙️ Simulation Setup & Checkpoint Validation</h2>",
+                unsafe_allow_html=True)
+    st.caption("Configure scenario parameters and inspect loaded model metadata provenance.")
+
+    col1, col2 = st.columns(2)
+    with col1:
+        capacity = st.selectbox("ICU Bed Capacity (B)", [8, 9, 10, 11, 12], index=2)
+        if capacity in [9, 11]:
+            st.info(
+                f"💡 Capacity **B = {capacity}** is an **unseen held-out interpolation** "
+                "capacity — validated in Experiment A but never trained on."
+            )
+        workload = st.slider("Offered Load (ρ)", min_value=0.5, max_value=1.3, value=1.0, step=0.05)
+        reward_id = st.selectbox(
+            "Reward Formulation",
+            ["R1 (Reference)", "R2 (Low Queue Cost)", "R3 (SLA-Aware)"]
+        )
+
+    with col2:
+        policy = st.selectbox(
+            "Selected Policy",
+            [
+                "Fixed Priority (Baseline)",
+                "FCFS (Baseline)",
+                "Severity-Weighted Greedy (Baseline)",
+                "Reservation (Baseline)",
+                "Random-Valid (Baseline)",
+                "Tabular Q-Learning (RL)",
+                "DQN (Deep RL)",
+                "MaskablePPO (Policy Gradient)",
+            ],
+        )
+        seed = st.number_input("Training-Run Seed", min_value=0, max_value=99999, value=42)
+        horizon = st.number_input("Episode Horizon (hours)", min_value=168, max_value=672, value=336, step=168)
+
+    st.markdown("---")
+
+    # ── Checkpoint metadata ──
+    st.subheader("🔐 Model Checkpoint Provenance")
+
+    meta_sample: dict[str, Any] = {
+        "algorithm": policy.split()[0].lower(),
+        "reward_id": reward_id.split()[0],
+        "experiment": "A",
+        "training_run_seed": int(seed),
+        "observation_version": "1.1",
+        "action_version": "1.1",
+        "environment_version": "3.3.2",
+        "gamma": 0.99,
+        "trained_beds": [8, 10, 12],
+        "validated_beds": [8, 9, 10, 11, 12],
+        "offered_load_rho": float(workload),
+        "episode_horizon_hours": int(horizon),
+        "class_mix": {"critical": 0.2, "urgent": 0.3, "standard": 0.5},
+        "sla_threshold_hours": {"critical": 2, "urgent": 6, "standard": 12},
+    }
+    is_valid, errors = validate_metadata(meta_sample)
+
+    if is_valid:
+        st.success("✅ Checkpoint metadata validated against MediAlloc v3.3.2 schema.")
+    else:
+        st.error("❌ Checkpoint validation failed:")
+        for e in errors:
+            st.markdown(f"- {e}")
+
+    # Validation status table
+    checks = {
+        "environment_version == '3.3.2'": meta_sample.get("environment_version") == "3.3.2",
+        "observation_version == '1.1'":   meta_sample.get("observation_version") == "1.1",
+        "trained_beds non-empty":         bool(meta_sample.get("trained_beds")),
+        "validated_beds non-empty":       bool(meta_sample.get("validated_beds")),
+        "gamma present":                  "gamma" in meta_sample,
+        "reward_id present":              "reward_id" in meta_sample,
+    }
+    rows = [{"Check": k, "Status": "✅ Pass" if v else "❌ Fail"} for k, v in checks.items()]
+    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+    with st.expander("🔍 Raw metadata.json"):
+        st.json(meta_sample)
+
+
+# ─── Page 3 ──────────────────────────────────────────────────────────────────
+
+def render_live_replay():
+    st.markdown("<h2 class='section-header'>⏱️ Live / Replay Simulation</h2>",
+                unsafe_allow_html=True)
+    st.caption("Inspect ICU state trajectories, bed occupancies, and queues over 336-hour evaluation horizons.")
+
+    exec_mode = st.radio(
+        "Execution Mode",
+        [
+            "Interactive Demonstration (Synthetic Mock Trajectory)",
+            "Live Gymnasium Environment (Direct Step)",
+        ],
+        horizontal=True,
+    )
+
+    total_hours = 336
+
+    if exec_mode == "Interactive Demonstration (Synthetic Mock Trajectory)":
+        st.warning(
+            "⚠️ **Demonstration Mode Notice:** Currently displaying synthetic mock trajectory states for "
+            "UI validation and layout inspection. To step through actual Gymnasium transitions, select "
+            "**'Live Gymnasium Environment (Direct Step)'** above."
+        )
+
+        col_ctrl1, col_ctrl2, col_ctrl3 = st.columns([2, 1, 1])
+        with col_ctrl1:
+            step = st.slider("Current Simulated Hour (Mock)", min_value=0, max_value=total_hours, value=168, step=1)
+        with col_ctrl2:
+            policy_sel = st.selectbox(
+                "Policy",
+                ["MaskablePPO", "DQN", "Q-Learning", "Fixed Priority", "FCFS", "Random-Valid"],
+                key="replay_policy",
+            )
+        with col_ctrl3:
+            seed_sel = st.number_input("Seed", min_value=0, max_value=9999, value=42, key="replay_seed")
+
+        rng = random.Random(int(seed_sel) + step)
+        capacity = 10
+        occupied = min(capacity, max(0, rng.randint(6, 10)))
+        free = capacity - occupied
+        q_crit = rng.randint(0, 2)
+        q_urg  = rng.randint(0, 4)
+        q_std  = rng.randint(0, 6)
+        admitted_this_step = rng.randint(0, 1)
+
+        pct = step / total_hours
+        st.progress(pct, text=f"Episode progress: {step} / {total_hours} h ({pct*100:.1f} %)")
+
+        st.markdown("---")
+
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("🕐 Hour (Mock)", f"{step} / {total_hours}")
+        m2.metric("🛏️ Occupied Beds", f"{occupied} / {capacity}", delta=f"{free} Free")
+        m3.metric("🔴 Critical Queue", str(q_crit),
+                  delta=f"-{admitted_this_step} Admitted" if admitted_this_step else None)
+        m4.metric("🟠 Urgent Queue", str(q_urg))
+        m5.metric("🟢 Standard Queue", str(q_std))
+
+        st.markdown("---")
+        st.markdown("#### Queue Status (Mock)")
+        cq1, cq2, cq3 = st.columns(3)
+        with cq1:
+            st.markdown(
+                f"<div style='background:#3b0a0a; border:1px solid #e53935; border-radius:8px; padding:14px; text-align:center'>"
+                f"<span class='badge-critical'>CRITICAL</span><br>"
+                f"<span style='font-size:2.2rem; font-weight:700; color:#ef9a9a'>{q_crit}</span><br>"
+                f"<span style='color:#ef9a9a; font-size:0.8rem'>SLA ≤ 2 h</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        with cq2:
+            st.markdown(
+                f"<div style='background:#3b1f00; border:1px solid #fb8c00; border-radius:8px; padding:14px; text-align:center'>"
+                f"<span class='badge-urgent'>URGENT</span><br>"
+                f"<span style='font-size:2.2rem; font-weight:700; color:#ffcc80'>{q_urg}</span><br>"
+                f"<span style='color:#ffcc80; font-size:0.8rem'>SLA ≤ 6 h</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        with cq3:
+            st.markdown(
+                f"<div style='background:#0a2a0a; border:1px solid #43a047; border-radius:8px; padding:14px; text-align:center'>"
+                f"<span class='badge-standard'>STANDARD</span><br>"
+                f"<span style='font-size:2.2rem; font-weight:700; color:#a5d6a7'>{q_std}</span><br>"
+                f"<span style='color:#a5d6a7; font-size:0.8rem'>SLA ≤ 12 h</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+
+        st.markdown("---")
+        st.markdown("#### Bed Occupancy Grid (Mock)")
+        bed_html = ""
+        for b in range(capacity):
+            color = "#1565c0" if b < occupied else "#1b5e20"
+            icon  = "🛏️" if b < occupied else "✅"
+            bed_html += (
+                f"<div style='display:inline-block; background:{color}; border-radius:8px; "
+                f"padding:8px 14px; margin:4px; font-size:0.85rem; color:#fff'>"
+                f"{icon} Bed {b+1}</div>"
+            )
+        st.markdown(f"<div>{bed_html}</div>", unsafe_allow_html=True)
+
+    else:
+        st.success("🟢 **Live Gymnasium Environment Mode:** Interacting directly with `medialloc.environment.ICUEnvironment`.")
+        try:
+            mode_options = {
+                "Ad-hoc Training (seed_role='training')": "training",
+                "Validation Manifest (seed_role='validation')": "validation",
+                "Test Manifest (seed_role='test')": "test",
+            }
+            c_top1, c_top2 = st.columns(2)
+            with c_top1:
+                live_mode_label = st.selectbox(
+                    "Scenario Source & Seed Role",
+                    list(mode_options.keys()),
+                    index=0,
+                    key="live_mode_label",
+                )
+            with c_top2:
+                live_reward_id = st.selectbox(
+                    "Reward Formulation",
+                    list(REWARD_IDS),
+                    index=0,
+                    key="live_reward_id",
+                )
+
+            live_seed_role = mode_options[live_mode_label]
+            live_manifest_path: Path | None = None
+            live_cap: int | None = None
+            live_rho: float | None = None
+            live_seed: int = 42
+
+            if live_seed_role == "training":
+                c1, c2, c3 = st.columns(3)
+                with c1:
+                    live_cap = int(
+                        st.selectbox("ICU Bed Capacity (B)", [8, 9, 10, 11, 12], index=2, key="live_cap")
+                    )
+                with c2:
+                    live_rho = float(
+                        st.slider("Offered Load (ρ)", 0.5, 1.3, 1.0, 0.05, key="live_rho")
+                    )
+                with c3:
+                    live_seed = int(
+                        st.number_input(
+                            "Training Seed (0–99999)",
+                            min_value=SEED_BOUNDS_BY_ROLE["training"][0],
+                            max_value=SEED_BOUNDS_BY_ROLE["training"][1],
+                            value=42,
+                            key="live_seed",
+                        )
+                    )
+            else:
+                live_manifest_path = MANIFEST_PATHS_BY_ROLE[live_seed_role]
+                manifest_scenarios = load_manifest_scenarios(live_manifest_path)
+                scenario_by_label = {
+                    f"{sc['scenario_id']} (B={sc['bed_capacity']}, ρ={sc['workload_rho']}, seed={sc['scenario_seed']})": sc
+                    for sc in manifest_scenarios
+                }
+                selected_label = st.selectbox(
+                    f"Select Scenario from `{live_manifest_path.name}`",
+                    list(scenario_by_label.keys()),
+                    index=0,
+                    key=f"live_manifest_scenario_{live_seed_role}",
+                )
+                selected_sc = scenario_by_label[selected_label]
+                live_seed = int(selected_sc["scenario_seed"])
+
+            if "live_env" not in st.session_state:
+                st.session_state.live_env = None
+                st.session_state.live_info = None
+                st.session_state.live_step = 0
+                st.session_state.live_episode_done = False
+                st.session_state.live_seed_role = live_seed_role
+
+            if st.button("🔄 Initialize / Reset Environment"):
+                previous_env = st.session_state.get("live_env")
+                st.session_state.live_env = None
+                st.session_state.live_info = None
+                st.session_state.live_step = 0
+                st.session_state.live_episode_done = False
+
+                env, _obs, info = create_live_environment(
+                    reward_id=live_reward_id,
+                    seed_role=live_seed_role,
+                    B=live_cap,
+                    rho=live_rho,
+                    seed=live_seed,
+                    manifest_path=live_manifest_path,
+                    previous_env=previous_env,
+                )
+                st.session_state.live_env = env
+                st.session_state.live_info = info
+                st.session_state.live_step = 0
+                st.session_state.live_episode_done = bool(
+                    info.get("episode_complete", False) or info.get("truncated", False)
+                )
+                st.session_state.live_seed_role = live_seed_role
+                st.rerun()
+
+            if st.session_state.live_env is not None and st.session_state.live_info is not None:
+                info = st.session_state.live_info
+                active_env = st.session_state.live_env
+                actual_cap = int(info.get("bed_capacity", getattr(active_env, "B", 10)))
+                actual_rho = info.get("workload_rho", getattr(active_env, "rho", None))
+                actual_seed = info.get("scenario_seed", getattr(active_env, "_current_seed", live_seed))
+                actual_reward = info.get("reward_id", getattr(active_env, "reward_id", live_reward_id))
+                active_role = st.session_state.get("live_seed_role", live_seed_role)
+                rho_display = f"{float(actual_rho):.2f}" if actual_rho is not None else "N/A"
+                st.caption(
+                    f"Active scenario — Role: `{active_role}` | Seed: `{actual_seed}` | "
+                    f"Capacity B: `{actual_cap}` | Workload ρ: `{rho_display}` | Reward: `{actual_reward}`"
+                )
+
+                current_hour = int(info.get("hour", st.session_state.live_step))
+                free_beds = int(info.get("free_beds", 0))
+                occ_beds = int(info.get("occupied_beds", 0))
+                q_counts = info.get("queue_counts", {0: 0, 1: 0, 2: 0})
+                episode_done = bool(
+                    st.session_state.get("live_episode_done", False)
+                    or info.get("episode_complete", False)
+                    or info.get("truncated", False)
+                )
+
+                lm1, lm2, lm3, lm4, lm5 = st.columns(5)
+                lm1.metric("🕐 Measured Hour", f"{current_hour} / 336")
+                lm2.metric("🛏️ Occupied Beds", f"{occ_beds} / {actual_cap}", delta=f"{free_beds} Free")
+                lm3.metric("🔴 Critical Queue", str(q_counts.get(0, 0)))
+                lm4.metric("🟠 Urgent Queue", str(q_counts.get(1, 0)))
+                lm5.metric("🟢 Standard Queue", str(q_counts.get(2, 0)))
+
+                if episode_done:
+                    war_val = info.get("war")
+                    util_val = info.get("bed_utilization")
+                    summary_bits = ["Episode complete (`hour == 336`). Controls locked until reset."]
+                    if war_val is not None:
+                        summary_bits.append(f"Final WAR: `{float(war_val):.4f}`")
+                    if util_val is not None:
+                        summary_bits.append(f"Bed Utilization: `{float(util_val) * 100.0:.1f}%`")
+                    st.info(" | ".join(summary_bits))
+
+                mask = info.get("action_mask", [False, False, False, True])
+                act_col1, act_col2, act_col3, act_col4 = st.columns(4)
+                with act_col1:
+                    btn_c = st.button("Admit Critical (0)", disabled=episode_done or not bool(mask[0]))
+                with act_col2:
+                    btn_u = st.button("Admit Urgent (1)", disabled=episode_done or not bool(mask[1]))
+                with act_col3:
+                    btn_s = st.button("Admit Standard (2)", disabled=episode_done or not bool(mask[2]))
+                with act_col4:
+                    btn_w = st.button("WAIT / Advance Hour (3)", disabled=episode_done or not bool(mask[3]))
+
+                chosen_act = None
+                if not episode_done:
+                    if btn_c:
+                        chosen_act = 0
+                    elif btn_u:
+                        chosen_act = 1
+                    elif btn_s:
+                        chosen_act = 2
+                    elif btn_w:
+                        chosen_act = 3
+
+                if chosen_act is not None:
+                    _obs, _r, term, trunc, new_info = st.session_state.live_env.step(chosen_act)
+                    st.session_state.live_info = new_info
+                    st.session_state.live_step += 1
+                    st.session_state.live_episode_done = bool(
+                        term or trunc or new_info.get("episode_complete", False)
+                    )
+                    st.rerun()
+            else:
+                st.info("Click **'Initialize / Reset Environment'** to start a live simulation episode.")
+        except Exception as e:
+            st.warning(
+                f"⚠️ Live environment module could not be initialized directly: `{e}`. "
+                "Ensure Member 1's `ICUEnvironment` is merged or run in Demonstration Mode."
+            )
+
+
+# ─── Page 4 ──────────────────────────────────────────────────────────────────
+
+def render_policy_comparison():
+    st.markdown("<h2 class='section-header'>📊 Policy Comparison — All 8 Policies</h2>",
+                unsafe_allow_html=True)
+    st.caption("Direct comparison on common held-out test manifests under identical random seeds.")
+
+    df = load_policy_table()
+    if df is None:
+        st.info("⚙️ Evaluation results will appear here once `evaluate_all.py` completes.")
+        return
+
+    # Clean up for display
+    df["Policy"] = df["policy"].map(POLICY_DISPLAY_NAMES)
+    df["Type"]   = df["policy"].map(POLICY_TYPES)
+
+    # ── Summary metrics ──
+    best_war = df["war"].min()
+    best_policy = df.loc[df["war"].idxmin(), "Policy"]
+    rl_df = df[df["Type"] == "RL Agent"]
+    baseline_df = df[df["Type"] == "Baseline"]
+    ppo_row = df[df["policy"] == "ppo"].iloc[0] if "ppo" in df["policy"].values else None
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("🏆 Best WAR", f"{best_war:.4f}", delta=f"{best_policy}")
+    m2.metric("📉 RL avg WAR", f"{rl_df['war'].mean():.4f}")
+    m3.metric("📊 Baseline avg WAR", f"{baseline_df['war'].mean():.4f}")
+    if ppo_row is not None:
+        improvement = ((baseline_df['war'].mean() - ppo_row['war']) / baseline_df['war'].mean()) * 100
+        m4.metric("🚀 PPO vs Baselines", f"{improvement:.1f}% better WAR")
+
+    st.markdown("---")
+
+    # ── Tabs: Table | Charts ──
+    tab_table, tab_war, tab_sla = st.tabs(["📋 Comparison Table", "⚡ WAR Chart", "📈 SLA Chart"])
+
+    with tab_table:
+        display_cols = ["Policy", "Type", "war", "sla_guardrail_pass",
+                        "sla_overall_pct", "sla_crit_pct", "sla_urg_pct", "sla_std_pct",
+                        "wait_mean_hours", "bed_utilization_pct"]
+        rename_map = {
+            "war": "WAR ↓",
+            "sla_guardrail_pass": "Guardrail",
+            "sla_overall_pct": "SLA Overall %",
+            "sla_crit_pct": "SLA Crit %",
+            "sla_urg_pct": "SLA Urg %",
+            "sla_std_pct": "SLA Std %",
+            "wait_mean_hours": "Wait Mean (h)",
+            "bed_utilization_pct": "Bed Util %",
+        }
+        tbl = df[display_cols].rename(columns=rename_map).reset_index(drop=True)
+
+        # Color WAR column
+        def _style_war(val):
+            if isinstance(val, float):
+                if val < 0.55:   return "background-color:#1b5e20; color:#fff"
+                elif val < 0.65: return "background-color:#e65100; color:#fff"
+                else:            return "background-color:#b71c1c; color:#fff"
+            if val == "Passed":  return "color:#43a047; font-weight:600"
+            if val == "Failed":  return "color:#e53935; font-weight:600"
+            if val == "Baseline": return "color:#90caf9; font-weight:600"
+            return ""
+
+        styled = style_comparison_dataframe(tbl, _style_war, ["WAR ↓", "Guardrail"])
+        st.dataframe(styled, use_container_width=True, hide_index=True)
+
+    with tab_war:
+        try:
+            import plotly.graph_objects as go  # type: ignore
+
+            colors = ["#e53935" if t == "Baseline" else "#1565c0" for t in df["Type"]]
+            fig = go.Figure(go.Bar(
+                x=df["Policy"],
+                y=df["war"],
+                marker_color=colors,
+                text=df["war"].round(4),
+                textposition="outside",
+                hovertemplate="<b>%{x}</b><br>WAR: %{y:.4f}<extra></extra>",
+            ))
+            fp_war = df.loc[df["policy"] == "fixed_priority", "war"].values
+            if len(fp_war):
+                fig.add_hline(
+                    y=fp_war[0], line_dash="dash", line_color="#fb8c00",
+                    annotation_text="Fixed Priority (reference)", annotation_position="top right"
+                )
+            fig.update_layout(
+                title="WAR by Policy (lower = better)",
+                yaxis_title="WAR",
+                xaxis_title="",
+                plot_bgcolor="#0d1b2a",
+                paper_bgcolor="#0d1b2a",
+                font_color="#e0e0e0",
+                xaxis=dict(tickangle=-30),
+                showlegend=False,
+                height=420,
+            )
+            st.plotly_chart(fig, use_container_width=True)
+            st.caption("🔵 RL Agents &nbsp;|&nbsp; 🔴 Baselines &nbsp;|&nbsp; 🟠 dashed = Fixed Priority reference")
+        except ImportError:
+            st.warning("Install `plotly` for interactive charts: `pip install plotly`")
+            st.bar_chart(df.set_index("Policy")["war"])
+
+    with tab_sla:
+        try:
+            import plotly.graph_objects as go  # type: ignore
+
+            fig2 = go.Figure()
+            for cls, col, color in [("Critical", "sla_crit_pct", "#e53935"),
+                                     ("Urgent",   "sla_urg_pct",  "#fb8c00"),
+                                     ("Standard", "sla_std_pct",  "#43a047")]:
+                fig2.add_trace(go.Bar(
+                    name=cls,
+                    x=df["Policy"],
+                    y=df[col],
+                    marker_color=color,
+                    hovertemplate=f"<b>%{{x}}</b><br>{cls} SLA: %{{y:.1f}}%<extra></extra>",
+                ))
+            fig2.update_layout(
+                title="SLA Adherence % by Class",
+                yaxis_title="SLA Adherence (%)",
+                barmode="group",
+                plot_bgcolor="#0d1b2a",
+                paper_bgcolor="#0d1b2a",
+                font_color="#e0e0e0",
+                xaxis=dict(tickangle=-30),
+                height=420,
+                legend=dict(bgcolor="#1b2838"),
+            )
+            st.plotly_chart(fig2, use_container_width=True)
+        except ImportError:
+            st.warning("Install `plotly` for interactive charts.")
+
+
+# ─── Page 5 ──────────────────────────────────────────────────────────────────
+
+def render_performance_metrics():
+    st.markdown("<h2 class='section-header'>📈 Comprehensive Performance Metrics</h2>",
+                unsafe_allow_html=True)
+
+    df = load_policy_table()
+
+    # ── Metric formula cards ──
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown("### Primary Metric — WAR")
+        st.latex(
+            r"\text{WAR} = \frac{\sum_{k \in \{C,U,S\}} \omega_k \cdot N_{\text{adverse},k}}"
+            r"{N_{\text{measured arrivals}}}"
+        )
+        st.markdown(
+            "Measures **weighted adverse-event burden per arrival**. "
+            "An adverse event = SLA breach or deterioration while waiting. "
+            "Lower WAR is strictly better."
+        )
+    with col2:
+        st.markdown("### SLA Feasibility Guardrail")
+        st.latex(
+            r"\text{SLA}_{\text{candidate},k} \;\ge\; \text{SLA}_{\text{FixedPriority},k} - 0.05"
+            r"\qquad \forall k \in \{C,U,S\}"
+        )
+        st.markdown(
+            "A candidate RL policy **fails** if its per-class SLA adherence drops "
+            "more than **5 pp** below Fixed Priority on *any* class."
+        )
+
+    st.markdown("---")
+
+    if df is None:
+        st.info("Run `evaluate_all.py` to populate metrics.")
+        return
+
+    df["Policy"] = df["policy"].map(POLICY_DISPLAY_NAMES)
+    df["Type"]   = df["policy"].map(POLICY_TYPES)
+
+    # ── Top policy metrics ──
+    best_row = df.loc[df["war"].idxmin()]
+    st.subheader(f"🏆 Best Policy: {best_row['Policy']}")
+    mc1, mc2, mc3, mc4, mc5 = st.columns(5)
+    mc1.metric("WAR", f"{best_row['war']:.4f}")
+    mc2.metric("SLA Overall", f"{best_row['sla_overall_pct']:.1f}%")
+    mc3.metric("Bed Utilisation", f"{best_row['bed_utilization_pct']:.1f}%")
+    mc4.metric("Wait Mean", f"{best_row['wait_mean_hours']:.2f} h")
+    mc5.metric("Wait p95", f"{best_row['wait_p95_hours']:.2f} h")
+
+    st.markdown("---")
+
+    # ── SLA Guardrail table ──
+    st.subheader("🛡️ SLA Feasibility Guardrail Results")
+
+    fp_row = df[df["policy"] == "fixed_priority"].iloc[0]
+    guard_rows = []
+    for _, row in df.iterrows():
+        passes = []
+        for cls, col in [("Critical", "sla_crit_pct"), ("Urgent", "sla_urg_pct"), ("Standard", "sla_std_pct")]:
+            diff = row[col] - fp_row[col]
+            passes.append(diff >= -5.0)
+        overall = all(passes)
+        guard_rows.append({
+            "Policy": row["Policy"],
+            "Type": row["Type"],
+            "Crit Δ pp": f"{row['sla_crit_pct'] - fp_row['sla_crit_pct']:+.1f}",
+            "Urg Δ pp":  f"{row['sla_urg_pct']  - fp_row['sla_urg_pct']:+.1f}",
+            "Std Δ pp":  f"{row['sla_std_pct']  - fp_row['sla_std_pct']:+.1f}",
+            "Guardrail": "✅ Pass" if overall else "❌ Fail",
+        })
+
+    guard_df = pd.DataFrame(guard_rows)
+    st.dataframe(guard_df, use_container_width=True, hide_index=True)
+    st.caption("Δ pp = percentage points vs Fixed Priority baseline. Pass = all three classes ≥ −5 pp.")
+
+    st.markdown("---")
+
+    # ── Wait-time censoring note ──
+    st.subheader("⏳ Wait-Time Estimation (Censoring)")
+    st.markdown("""
+    Right-censored wait-times (patients still in-queue at episode end) are excluded from raw
+    mean / p95 calculations. The table below shows censoring counts:
+    """)
+    cens_df = df[["Policy", "wait_mean_hours", "wait_p95_hours", "n_right_censored"]].rename(columns={
+        "wait_mean_hours": "Mean Wait (h)",
+        "wait_p95_hours":  "p95 Wait (h)",
+        "n_right_censored": "# Censored",
+    })
+    st.dataframe(cens_df, use_container_width=True, hide_index=True)
+
+
+# ─── Page 6 ──────────────────────────────────────────────────────────────────
+
+def render_training_results():
+    st.markdown("<h2 class='section-header'>📉 Training Convergence & Generalization Results</h2>",
+                unsafe_allow_html=True)
+    st.caption("Multi-seed training curves (mean ± std across 3 independent training-run seeds).")
+
+    # Figures
+    fig1 = FIGURES_DIR / "fig_policy_war_comparison.png"
+    fig2 = FIGURES_DIR / "fig_class_sla_comparison.png"
+
+    t1, t2 = st.tabs(["WAR Comparison", "SLA by Class"])
+
+    with t1:
+        if fig1.exists():
+            st.image(str(fig1), caption="Primary Metric (WAR) Comparison Across Policies",
+                     use_container_width=True)
+        else:
+            st.info("📊 WAR comparison figure will appear here after `plot_results.py` runs.")
+
+    with t2:
+        if fig2.exists():
+            st.image(str(fig2), caption="Per-Class SLA Adherence (%) Across Policies",
+                     use_container_width=True)
+        else:
+            st.info("📊 SLA class figure will appear here after `plot_results.py` runs.")
+
+    st.markdown("---")
+
+    # Experiment summary
+    df = load_policy_table()
+    if df is not None:
+        df["Policy"] = df["policy"].map(POLICY_DISPLAY_NAMES)
+        df["Type"]   = df["policy"].map(POLICY_TYPES)
+
+        st.subheader("📋 Experiment Summary")
+        col_e1, col_e2, col_e3 = st.columns(3)
+        col_e1.metric("Total Policies Evaluated", "8")
+        col_e2.metric("Arrivals per Episode", "1 000")
+        col_e3.metric("RL Policies Passing Guardrail",
+                      str(df[(df["Type"] == "RL Agent") & (df["sla_guardrail_pass"] == "Passed")].shape[0]))
+
+        st.markdown("#### Rank by WAR (ascending)")
+        rank_df = df[["Policy", "Type", "war", "sla_guardrail_pass"]].sort_values("war").reset_index(drop=True)
+        rank_df.index += 1
+        rank_df.columns = ["Policy", "Type", "WAR ↓", "Guardrail"]
+        st.dataframe(rank_df, use_container_width=True)
+
+    st.info(
+        "ℹ️ Training curves will be populated once Wave 1–3 training completes and "
+        "Member 4's DQN / PPO checkpoint files are merged."
+    )
+
+
+# ─── Page 7 ──────────────────────────────────────────────────────────────────
+
+def render_methodology_limitations():
+    st.markdown("<h2 class='section-header'>📖 MDP Methodology & Honest Limitations</h2>",
+                unsafe_allow_html=True)
+
+    # 6-step WAIT sequence
+    st.subheader("🔁 Corrected 6-Step WAIT Sequence (v3.3.2)")
+
+    steps = [
+        ("3a", "Deterioration on unadmitted waiting queue",
+         "Patients waiting longer than their SLA threshold deteriorate probabilistically. "
+         "Adverse events are recorded per class."),
+        ("3b", "Increment waiting ages & elapsed treatment clocks",
+         "Waiting ages advance by 1 h. In-bed treatment clocks advance by 1 h toward discharge."),
+        ("3c", "Evaluate SLA breaches & compute hourly reward",
+         "Per-class SLA adherence is updated. Reward = −WAR contribution this hour."),
+        ("3d", "Advance clock to hour t+1; check episode truncation at t = 336",
+         "Simulation clock increments. Episode ends (truncation, not termination) at hour 336."),
+        ("3e", "Discharge completed in-bed patients → generate new Poisson arrivals",
+         "Beds are freed before arrivals are drawn — avoids systematic under-utilisation."),
+        ("3f", "Return observation of new arrivals & freed beds before admission actions",
+         "Agent observes the new state before making its next admission decision."),
+    ]
+
+    for step_id, title, detail in steps:
+        st.markdown(
+            f"<div class='step-box'>"
+            f"<b>Step {step_id}: {title}</b><br>"
+            f"<span style='color:#90caf9; font-size:0.88rem'>{detail}</span>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+
+    st.markdown("---")
+
+    # Observation vector
+    st.subheader("🔭 Observation Vector (v1.1) — 13 Dimensions (M1 observations.py)")
+    obs_df = pd.DataFrame({
+        "Index": list(range(13)),
+        "Feature": [
+            "Free Bed Ratio",
+            "Occupied Bed Ratio",
+            "Norm. Critical Queue",
+            "Norm. Urgent Queue",
+            "Norm. Standard Queue",
+            "Critical Max Wait Ratio",
+            "Urgent Max Wait Ratio",
+            "Standard Max Wait Ratio",
+            "Critical Mean Wait Ratio",
+            "Urgent Mean Wait Ratio",
+            "Standard Mean Wait Ratio",
+            "Mean Elapsed Bed Progress",
+            "24h Arrival Proxy",
+        ],
+        "Formula / Definition": [
+            "b_free / B in [0, 1]",
+            "N_occupied / B in [0, 1]",
+            "min(1.0, q_Critical / q_norm) with q_norm = 10",
+            "min(1.0, q_Urgent / q_norm) with q_norm = 10",
+            "min(1.0, q_Standard / q_norm) with q_norm = 10",
+            "min(3.0, w_max,C / T_SLA,C) with T_SLA,C = 2 h",
+            "min(3.0, w_max,U / T_SLA,U) with T_SLA,U = 6 h",
+            "min(3.0, w_max,S / T_SLA,S) with T_SLA,S = 12 h",
+            "min(3.0, w_mean,C / T_SLA,C) with T_SLA,C = 2 h",
+            "min(3.0, w_mean,U / T_SLA,U) with T_SLA,U = 6 h",
+            "min(3.0, w_mean,S / T_SLA,S) with T_SLA,S = 12 h",
+            "(1 / N_occupied) sum_i min(1.0, e_i / mu_k_i)",
+            "min(1.0, arrivals_last_24h / B)",
+        ],
+        "Bounded Range": [
+            "[0.0, 1.0]",
+            "[0.0, 1.0]",
+            "[0.0, 1.0]",
+            "[0.0, 1.0]",
+            "[0.0, 1.0]",
+            "[0.0, 3.0]",
+            "[0.0, 3.0]",
+            "[0.0, 3.0]",
+            "[0.0, 3.0]",
+            "[0.0, 3.0]",
+            "[0.0, 3.0]",
+            "[0.0, 1.0]",
+            "[0.0, 1.0]",
+        ],
+    })
+    st.dataframe(obs_df, use_container_width=True, hide_index=True)
+
+    st.markdown("---")
+
+    # Limitations
+    st.subheader("⚠️ Stated Limitations (README §15.1)")
+    limitations = [
+        "Synthetic arrivals (Poisson) and Gamma-distributed stays do not represent real clinical populations.",
+        "Single-ICU model omits hospital step-down transfers, staffing ratios, and equipment constraints.",
+        "Three discrete priority classes simplify the continuous spectrum of clinical acuity.",
+        "Observation vector is an engineered 13-D summary; latent clinical features are not captured.",
+        "Placeholder evaluation data is used until Wave 1–3 training completes (post-freeze gate).",
+        "No real patient data was used at any stage — results carry no clinical validity.",
+    ]
+    for i, lim in enumerate(limitations, 1):
+        st.markdown(
+            f"<div class='info-box'>⚠️ <b>L{i}.</b> {lim}</div>",
+            unsafe_allow_html=True,
+        )
+
+
+# ─── Main ────────────────────────────────────────────────────────────────────
+
+def main():
+    st.set_page_config(
+        page_title="MediAlloc Dashboard",
+        page_icon="🏥",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
+
+    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+
+    # ── Sidebar ──
+    with st.sidebar:
+        st.markdown(
+            "<div style='text-align:center; padding:10px 0 6px'>"
+            "<span style='font-size:2.4rem'>🏥</span><br>"
+            "<span style='font-size:1.1rem; font-weight:700; color:#90caf9'>MediAlloc</span><br>"
+            "<span style='font-size:0.72rem; color:#78909c'>v3.3.2 · RL ICU Allocation</span>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        st.markdown("---")
+        pages = {
+            "1 · Overview":                 render_overview,
+            "2 · Simulation Setup":         render_simulation_setup,
+            "3 · Live Replay":              render_live_replay,
+            "4 · Policy Comparison":        render_policy_comparison,
+            "5 · Performance Metrics":      render_performance_metrics,
+            "6 · Training Results":         render_training_results,
+            "7 · Methodology & Limits":     render_methodology_limitations,
+        }
+        choice = st.radio("Navigation", list(pages.keys()), label_visibility="collapsed")
+        st.markdown("---")
+        st.markdown(
+            "<div style='font-size:0.72rem; color:#546e7a; padding:0 4px'>"
+            "Member 5 · Eval, Dashboard & Report<br>"
+            "Branch: <code style='color:#90caf9'>feat/eval-dashboard-report</code>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
+    # ── Render page ──
+    pages[choice]()
+
+
+if __name__ == "__main__":
+    main()

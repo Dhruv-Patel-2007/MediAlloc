@@ -24,7 +24,7 @@ from medialloc.environment import CALIBRATION_ESTIMATOR_SEED, VALID_SEED_ROLES
 
 VAL_MANIFEST = "data/scenario_manifests/validation_manifest.json"
 TEST_MANIFEST = "data/scenario_manifests/test_manifest.json"
-HIGH_LOAD_VAL_SEED = 100015  # B=8, rho=1.2 in validation_manifest.json
+HIGH_LOAD_VAL_SEED = 100029  # B=9, rho=1.2 in validation_manifest.json
 ADMIT_AT_H0_VAL_SEED = 100045  # Validation scenario with burn-in carryover and free bed at hour 0
 
 

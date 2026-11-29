@@ -2,8 +2,9 @@
 src/medialloc/metrics.py — MediAlloc v3.3.2
 
 Cohort metrics, right-censored SLA adherence, wait-time aggregation,
-and class-wise SLA feasibility guardrails.
-Specification: README v3.3.2 §10.1, §10.2, §10.3, and Member 2 Interface Requests (REQ-2.1, REQ-2.2).
+class-wise SLA feasibility guardrails, and pooled multi-scenario aggregators.
+Specification: README v3.3.2 §10.1, §10.2, §10.3, Member 2 (REQ-2.1, REQ-2.2),
+and Member 3 Pooled Multi-Scenario Cohort Request.
 """
 
 from __future__ import annotations
@@ -116,20 +117,6 @@ def filter_measured_cohort(
     README §10: Only patients whose arrival hour falls within the 336-hour
     measured window belong to the evaluation cohort. Burn-in carryover patients
     (arrival_hour < 0 or is_burn_in_patient == True) are strictly excluded.
-
-    Parameters
-    ----------
-    patients : Sequence[Any]
-        Sequence of Patient objects or patient attribute dictionaries.
-    measured_start_hour : int, default=0
-        Start hour of the measured evaluation window.
-    measured_end_hour : int, default=336
-        End hour of the measured evaluation window.
-
-    Returns
-    -------
-    list[Any]
-        Filtered list of cohort patients.
     """
     cohort: list[Any] = []
     for p in patients:
@@ -152,27 +139,9 @@ def calculate_war(
 
     README §10.1:
       WAR = sum_k (omega_k * N_adverse,k) / N_measured_arrivals
-
-    Parameters
-    ----------
-    measured_arrivals : Sequence[Any]
-        Cohort patients arriving within the measured window (denominator).
-    adverse_exits : Sequence[Any] | None, default=None
-        Cohort patients who experienced an adverse exit on or before hour 336.
-        If None, adverse status is extracted directly from measured_arrivals.
-    class_weights : dict[int, float] | None, default=None
-        Mapping from class int {0: Critical, 1: Urgent, 2: Standard} to weight.
-        Defaults to {0: 3.0, 1: 2.0, 2: 1.0}.
-
-    Returns
-    -------
-    float
-        Weighted adverse-event burden per arrival (lower is better).
-        Returns 0.0 if measured_arrivals is empty.
     """
     weights = class_weights or DEFAULT_CLASS_WEIGHTS
 
-    # Filter out carryovers if any slipped into input
     cohort = [p for p in measured_arrivals if not _is_burn_in_patient(p)]
     n_measured_arrivals = len(cohort)
     if n_measured_arrivals == 0:
@@ -206,21 +175,6 @@ def calculate_sla_adherence(
       - Still waiting at hour 336 with w <= T_SLA,k -> right-censored and excluded
         from the SLA denominator.
       SLA_k = N_adherent,k / (N_adherent,k + N_breached,k) * 100.0
-
-    Parameters
-    ----------
-    measured_arrivals : Sequence[Any]
-        Cohort patients arriving within the measured window.
-    sla_thresholds : dict[int, float] | None, default=None
-        Mapping from class int to threshold in hours. Defaults to {0: 2, 1: 6, 2: 12}.
-    current_hour : int, default=336
-        Evaluation horizon hour (default 336).
-
-    Returns
-    -------
-    dict[str, float]
-        {'critical': float, 'urgent': float, 'standard': float, 'overall': float}
-        Values are adherence percentages in [0.0, 100.0].
     """
     thresholds = sla_thresholds or DEFAULT_SLA_THRESHOLDS
     cohort = [p for p in measured_arrivals if not _is_burn_in_patient(p)]
@@ -244,14 +198,11 @@ def calculate_sla_adherence(
             else:
                 counts[c_int]["breached"] += 1
         elif deteriorated:
-            # Deterioration exit from queue counts as breach per README §10.3
             counts[c_int]["breached"] += 1
         else:
-            # Still waiting at end of horizon
             if w > t_sla:
                 counts[c_int]["breached"] += 1
             else:
-                # w <= t_sla and still waiting: right-censored, excluded from denominator
                 counts[c_int]["censored"] += 1
 
     result: dict[str, float] = {}
@@ -288,7 +239,6 @@ def _calculate_p95(values: list[float]) -> float:
     n = len(sorted_vals)
     if n == 1:
         return float(sorted_vals[0])
-    # 95th percentile index
     rank = 0.95 * (n - 1)
     low_idx = int(math.floor(rank))
     high_idx = int(math.ceil(rank))
@@ -304,24 +254,6 @@ def calculate_wait_times(
     """
     Compute mean and 95th percentile wait times using Proposal A (completed waits)
     along with explicit counts of right-censored patients.
-
-    README §10.3 & REQ-2.2:
-      Completed waits: admitted or adverse deterioration exit.
-      Right-censored: unresolved waiting patients at hour 336.
-
-    Parameters
-    ----------
-    measured_arrivals : Sequence[Any]
-        Cohort patients arriving within the measured window.
-    sla_thresholds : dict[int, float] | None, default=None
-        Thresholds dictionary.
-    current_hour : int, default=336
-        Evaluation horizon hour.
-
-    Returns
-    -------
-    dict[str, Any]
-        Dictionary with per-class and overall wait statistics and censored counts.
     """
     cohort = [p for p in measured_arrivals if not _is_burn_in_patient(p)]
 
@@ -377,25 +309,7 @@ def check_sla_feasibility(
     Enforce mandatory class-wise SLA feasibility guardrail.
 
     README §10.2:
-      On validation scenarios, for EVERY patient class k in {Critical, Urgent, Standard}
-      separately, a candidate policy's SLA adherence must be no more than 5 percentage
-      points below Fixed Priority:
-        SLA_candidate,k >= SLA_FixedPriority,k - margin
-
-    Parameters
-    ----------
-    candidate_sla : dict[str, float]
-        Per-class SLA adherence of candidate policy (in percentage [0, 100]).
-    fixed_priority_sla : dict[str, float]
-        Per-class SLA adherence of Fixed Priority baseline (in percentage [0, 100]).
-    margin : float, default=5.0
-        Allowed drop in percentage points (5.0 pp).
-
-    Returns
-    -------
-    tuple[bool, dict[str, bool]]
-        (is_feasible, per_class_pass)
-        is_feasible is True iff all three classes satisfy the guardrail.
+      SLA_candidate,k >= SLA_FixedPriority,k - margin   forall k in {Critical, Urgent, Standard}
     """
     classes = ["critical", "urgent", "standard"]
     per_class_pass: dict[str, bool] = {}
@@ -404,7 +318,6 @@ def check_sla_feasibility(
     for c in classes:
         cand_val = candidate_sla.get(c, 0.0)
         fp_val = fixed_priority_sla.get(c, 0.0)
-        # Check if candidate meets threshold
         threshold = fp_val - margin
         passed = cand_val >= threshold
         per_class_pass[c] = passed
@@ -419,11 +332,6 @@ def calculate_adverse_rates(
 ) -> dict[str, float]:
     """
     Compute unweighted adverse-event rates overall and per class.
-
-    Returns
-    -------
-    dict[str, float]
-        Percentages in [0.0, 100.0] for 'overall', 'critical', 'urgent', 'standard'.
     """
     cohort = [p for p in measured_arrivals if not _is_burn_in_patient(p)]
     total_arrivals = len(cohort)
@@ -464,27 +372,7 @@ def compute_cohort_metrics(
     sla_thresholds: dict[int, float] | None = None,
 ) -> dict[str, Any]:
     """
-    Comprehensive consolidated evaluation aggregator for an episode or scenario.
-
-    Parameters
-    ----------
-    all_patients : Sequence[Any]
-        All patients from simulation (carryover patients will be filtered automatically).
-    bed_capacity : int
-        ICU capacity B in {8, 9, 10, 11, 12}.
-    total_measured_hours : int, default=336
-        Duration of measured horizon in hours.
-    hourly_occupancies : Sequence[int] | None, default=None
-        Hourly occupied bed counts across the 336-hour horizon.
-    class_weights : dict[int, float] | None, default=None
-        Priority weights.
-    sla_thresholds : dict[int, float] | None, default=None
-        SLA waiting thresholds.
-
-    Returns
-    -------
-    dict[str, Any]
-        Complete performance dictionary ready for logging, tables, and Streamlit.
+    Consolidated evaluation aggregator for an individual episode or scenario.
     """
     cohort = filter_measured_cohort(all_patients, measured_start_hour=0, measured_end_hour=total_measured_hours)
     war = calculate_war(cohort, class_weights=class_weights)
@@ -492,7 +380,6 @@ def compute_cohort_metrics(
     waits = calculate_wait_times(cohort, sla_thresholds=sla_thresholds, current_hour=total_measured_hours)
     adverse_rates = calculate_adverse_rates(cohort)
 
-    # Bed utilization
     utilization_pct = 0.0
     if hourly_occupancies and bed_capacity > 0:
         mean_occ = sum(hourly_occupancies) / len(hourly_occupancies)
@@ -507,4 +394,208 @@ def compute_cohort_metrics(
         "bed_utilization_pct": utilization_pct,
         "bed_capacity": bed_capacity,
         "measured_hours": total_measured_hours,
+    }
+
+
+def compute_pooled_cohort_metrics(
+    scenario_patients_list: Sequence[Sequence[Any]],
+    class_weights: dict[int, float] | None = None,
+    sla_thresholds: dict[int, float] | None = None,
+    total_measured_hours: int = 336,
+) -> dict[str, Any]:
+    """
+    Compute pooled multi-scenario cohort metrics across multiple scenario episodes.
+
+    Requested by Member 3 (REQ-M3-POOLED) & Section 10 of README v3.3.2:
+    Avoids averaging percentages across scenarios (which introduces weighting bias
+    when scenarios have varying arrival counts). Pools underlying arrivals, adverse
+    events, and right-censored wait counts across all scenarios.
+
+    Parameters
+    ----------
+    scenario_patients_list : Sequence[Sequence[Any]]
+        List of patient sequences (one sequence per scenario/episode).
+    class_weights : dict[int, float] | None
+        Priority weights per class.
+    sla_thresholds : dict[int, float] | None
+        SLA waiting thresholds per class.
+    total_measured_hours : int, default=336
+        Duration of measured horizon.
+
+    Returns
+    -------
+    dict[str, Any]
+        Dictionary of pooled cohort metrics, counts, and wait-time statistics.
+    """
+    weights = class_weights or DEFAULT_CLASS_WEIGHTS
+    thresholds = sla_thresholds or DEFAULT_SLA_THRESHOLDS
+
+    all_measured_cohort: list[Any] = []
+    for patients in scenario_patients_list:
+        cohort = filter_measured_cohort(
+            patients,
+            measured_start_hour=0,
+            measured_end_hour=total_measured_hours,
+        )
+        all_measured_cohort.extend(cohort)
+
+    n_total_arrivals = len(all_measured_cohort)
+    if n_total_arrivals == 0:
+        return {
+            "n_measured_arrivals": 0,
+            "pooled_war": 0.0,
+            "pooled_sla_adherence_pct": {"critical": 100.0, "urgent": 100.0, "standard": 100.0, "overall": 100.0},
+            "pooled_adverse_rates_pct": {"critical": 0.0, "urgent": 0.0, "standard": 0.0, "overall": 0.0},
+            "pooled_wait_times_hours": {
+                "overall": {"mean": 0.0, "p95": 0.0, "n_completed": 0},
+                "critical": {"mean": 0.0, "p95": 0.0, "n_completed": 0},
+                "urgent": {"mean": 0.0, "p95": 0.0, "n_completed": 0},
+                "standard": {"mean": 0.0, "p95": 0.0, "n_completed": 0},
+                "n_right_censored": 0,
+                "right_censored_by_class": {"critical": 0, "urgent": 0, "standard": 0},
+            },
+            "cohort_counts": {
+                "arrivals_by_class": {"critical": 0, "urgent": 0, "standard": 0},
+                "adverse_by_class": {"critical": 0, "urgent": 0, "standard": 0},
+                "adherent_by_class": {"critical": 0, "urgent": 0, "standard": 0},
+                "breached_by_class": {"critical": 0, "urgent": 0, "standard": 0},
+                "censored_by_class": {"critical": 0, "urgent": 0, "standard": 0},
+            },
+        }
+
+    pooled_war = calculate_war(all_measured_cohort, class_weights=weights)
+    pooled_sla = calculate_sla_adherence(all_measured_cohort, sla_thresholds=thresholds, current_hour=total_measured_hours)
+    pooled_waits = calculate_wait_times(all_measured_cohort, sla_thresholds=thresholds, current_hour=total_measured_hours)
+    pooled_adverse = calculate_adverse_rates(all_measured_cohort)
+
+    # Detailed counts for transparency
+    arr_by_class = {0: 0, 1: 0, 2: 0}
+    adv_by_class = {0: 0, 1: 0, 2: 0}
+    adh_by_class = {0: 0, 1: 0, 2: 0}
+    bre_by_class = {0: 0, 1: 0, 2: 0}
+    cen_by_class = {0: 0, 1: 0, 2: 0}
+
+    for p in all_measured_cohort:
+        c_int = _extract_patient_class(p)
+        if c_int not in arr_by_class:
+            c_int = 2
+        arr_by_class[c_int] += 1
+        t_sla = thresholds.get(c_int, 12.0)
+        w = _get_waiting_time(p)
+        admitted = _is_admitted(p)
+        deteriorated = _has_deteriorated(p)
+
+        if deteriorated:
+            adv_by_class[c_int] += 1
+            bre_by_class[c_int] += 1
+        elif admitted:
+            if w <= t_sla:
+                adh_by_class[c_int] += 1
+            else:
+                bre_by_class[c_int] += 1
+        else:
+            if w > t_sla:
+                bre_by_class[c_int] += 1
+            else:
+                cen_by_class[c_int] += 1
+
+    return {
+        "n_measured_arrivals": n_total_arrivals,
+        "pooled_war": round(pooled_war, 6),
+        "pooled_sla_adherence_pct": pooled_sla,
+        "pooled_adverse_rates_pct": pooled_adverse,
+        "pooled_wait_times_hours": pooled_waits,
+        "cohort_counts": {
+            "arrivals_by_class": {CLASS_INT_TO_NAME[k]: arr_by_class[k] for k in (0, 1, 2)},
+            "adverse_by_class": {CLASS_INT_TO_NAME[k]: adv_by_class[k] for k in (0, 1, 2)},
+            "adherent_by_class": {CLASS_INT_TO_NAME[k]: adh_by_class[k] for k in (0, 1, 2)},
+            "breached_by_class": {CLASS_INT_TO_NAME[k]: bre_by_class[k] for k in (0, 1, 2)},
+            "censored_by_class": {CLASS_INT_TO_NAME[k]: cen_by_class[k] for k in (0, 1, 2)},
+        },
+    }
+
+
+def compute_pooled_bed_utilization(
+    scenario_occupancies: Sequence[tuple[Sequence[int] | None, int | None]],
+    *,
+    measured_hours: int = 336,
+) -> dict[str, Any]:
+    """
+    Compute pooled bed utilization percentage across multiple scenarios.
+
+    Formula (README v3.3.2 & Member 3):
+        U_pooled = (sum_i sum_{t=1..336} O_{i,t}) / (sum_i 336 * B_i) * 100.0
+
+    Parameters
+    ----------
+    scenario_occupancies : Sequence[tuple[Sequence[int] | None, int | None]]
+        Sequence of (occupancies_list, bed_capacity) per scenario.
+    measured_hours : int, default=336
+        Horizon hours.
+
+    Returns
+    -------
+    dict[str, Any]
+        {"available": bool, "pooled_bed_utilization_pct": float | None, ...}
+    """
+    if not scenario_occupancies:
+        return {
+            "available": False,
+            "pooled_bed_utilization_pct": None,
+            "reason": "no_scenarios",
+        }
+
+    total_occupied_bed_hours = 0
+    total_available_bed_hours = 0
+
+    for idx, (occupancies, bed_capacity) in enumerate(scenario_occupancies):
+        if occupancies is None:
+            return {
+                "available": False,
+                "pooled_bed_utilization_pct": None,
+                "reason": "missing_hourly_occupancies",
+            }
+        if (
+            bed_capacity is None
+            or type(bed_capacity) is bool
+            or not isinstance(bed_capacity, (int, float))
+            or int(bed_capacity) <= 0
+        ):
+            return {
+                "available": False,
+                "pooled_bed_utilization_pct": None,
+                "reason": "invalid_or_missing_bed_capacity",
+            }
+
+        b_cap = int(bed_capacity)
+        if len(occupancies) != measured_hours:
+            raise ValueError(
+                f"Scenario {idx} expected {measured_hours} hourly_occupancies, got {len(occupancies)}."
+            )
+
+        for hour_idx, occ in enumerate(occupancies):
+            if type(occ) is bool or not isinstance(occ, (int, float)):
+                raise ValueError(
+                    f"Scenario {idx} hour {hour_idx} occupancy must be numeric, got {occ!r}."
+                )
+            occ_int = int(occ)
+            if occ_int < 0 or occ_int > b_cap:
+                raise ValueError(
+                    f"Scenario {idx} hour {hour_idx} occupancy {occ_int} out of bounds [0, {b_cap}]."
+                )
+            total_occupied_bed_hours += occ_int
+
+        total_available_bed_hours += measured_hours * b_cap
+
+    pooled_pct = (
+        100.0 * float(total_occupied_bed_hours) / float(total_available_bed_hours)
+        if total_available_bed_hours > 0
+        else 0.0
+    )
+    return {
+        "available": True,
+        "pooled_bed_utilization_pct": round(pooled_pct, 4),
+        "total_occupied_bed_hours": total_occupied_bed_hours,
+        "total_available_bed_hours": total_available_bed_hours,
+        "reason": None,
     }

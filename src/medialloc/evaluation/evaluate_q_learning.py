@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable
 
 import gymnasium as gym
 import numpy as np
@@ -21,9 +21,27 @@ from medialloc.training._common import (
 )
 from medialloc.training.checkpoint import load_metadata
 
-DEFAULT_CLASS_WEIGHTS: dict[int, float] = {0: 3.0, 1: 2.0, 2: 1.0}
-DEFAULT_SLA_THRESHOLDS: dict[int, float] = {0: 2.0, 1: 6.0, 2: 12.0}
-CLASS_INT_TO_NAME: dict[int, str] = {0: "critical", 1: "urgent", 2: "standard"}
+try:
+    import medialloc.metrics as _medialloc_metrics
+except ModuleNotFoundError as exc:
+    if exc.name not in ("medialloc.metrics", "medialloc"):
+        raise
+    compute_pooled_bed_utilization = None  # type: ignore[assignment]
+    compute_pooled_cohort_metrics = None  # type: ignore[assignment]
+else:
+    compute_pooled_bed_utilization = _medialloc_metrics.compute_pooled_bed_utilization
+    compute_pooled_cohort_metrics = _medialloc_metrics.compute_pooled_cohort_metrics
+
+
+def _coerce_strict_int(value: Any, *, field_name: str) -> int:
+    """Convert Python or NumPy integers to `int`, rejecting bools and non-integer numerics."""
+    if isinstance(value, (bool, np.bool_)):
+        raise ValueError(f"{field_name} must be an integer, got boolean {value!r}.")
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    raise ValueError(
+        f"{field_name} must be an integer (int or numpy.integer), got {type(value).__name__} ({value!r})."
+    )
 
 
 def _extract_episode_patients(env: gym.Env) -> list[Any] | None:
@@ -50,151 +68,6 @@ def _extract_hourly_occupancies(env: gym.Env) -> list[int] | None:
     if isinstance(val, (list, tuple)):
         return list(val)
     return None
-
-
-def compute_pooled_bed_utilization(
-    scenario_occupancies: Sequence[tuple[Sequence[int] | None, int | None]],
-    *,
-    measured_hours: int = 336,
-) -> dict[str, Any]:
-    """Compute pooled bed utilization percentage across scenarios.
-
-    Formula:
-        U_pooled = (sum_i sum_{t=1..336} O_{i,t}) / (sum_i 336 * B_i) * 100
-    """
-    if not scenario_occupancies:
-        return {
-            "available": False,
-            "pooled_bed_utilization_pct": None,
-            "reason": "no_scenarios",
-        }
-
-    total_occupied_bed_hours = 0
-    total_available_bed_hours = 0
-
-    for idx, (occupancies, bed_capacity) in enumerate(scenario_occupancies):
-        if occupancies is None:
-            return {
-                "available": False,
-                "pooled_bed_utilization_pct": None,
-                "reason": "missing_hourly_occupancies",
-            }
-        if (
-            bed_capacity is None
-            or type(bed_capacity) is bool
-            or not isinstance(bed_capacity, (int, np.integer))
-            or int(bed_capacity) <= 0
-        ):
-            return {
-                "available": False,
-                "pooled_bed_utilization_pct": None,
-                "reason": "invalid_or_missing_bed_capacity",
-            }
-
-        b_cap = int(bed_capacity)
-        if len(occupancies) != measured_hours:
-            raise ValueError(
-                f"Scenario {idx} expected {measured_hours} hourly_occupancies, got {len(occupancies)}."
-            )
-
-        for hour_idx, occ in enumerate(occupancies):
-            if type(occ) is bool or not isinstance(occ, (int, np.integer)):
-                raise ValueError(
-                    f"Scenario {idx} hour {hour_idx} occupancy must be an integer, got {occ!r}."
-                )
-            occ_int = int(occ)
-            if occ_int < 0 or occ_int > b_cap:
-                raise ValueError(
-                    f"Scenario {idx} hour {hour_idx} occupancy {occ_int} out of bounds [0, {b_cap}]."
-                )
-            total_occupied_bed_hours += occ_int
-
-        total_available_bed_hours += measured_hours * b_cap
-
-    pooled_pct = (
-        100.0 * float(total_occupied_bed_hours) / float(total_available_bed_hours)
-        if total_available_bed_hours > 0
-        else 0.0
-    )
-    return {
-        "available": True,
-        "pooled_bed_utilization_pct": pooled_pct,
-        "total_occupied_bed_hours": total_occupied_bed_hours,
-        "total_available_bed_hours": total_available_bed_hours,
-        "reason": None,
-    }
-
-
-def _pool_cohort_counts(episode_patients_list: list[list[Any]]) -> dict[str, Any]:
-    """Pool underlying cohort counts across scenarios without averaging percentages."""
-    from medialloc.metrics import (
-        _extract_patient_class,
-        _get_waiting_time,
-        _has_deteriorated,
-        _is_admitted,
-        filter_measured_cohort,
-    )
-
-    total_arrivals = 0
-    weighted_adverse_burden = 0.0
-    adverse_by_class = {0: 0, 1: 0, 2: 0}
-    arrivals_by_class = {0: 0, 1: 0, 2: 0}
-    adherent_by_class = {0: 0, 1: 0, 2: 0}
-    breached_by_class = {0: 0, 1: 0, 2: 0}
-    censored_by_class = {0: 0, 1: 0, 2: 0}
-
-    for raw_patients in episode_patients_list:
-        cohort = filter_measured_cohort(raw_patients, measured_start_hour=0, measured_end_hour=336)
-        total_arrivals += len(cohort)
-        for p in cohort:
-            cls_idx = _extract_patient_class(p)
-            arrivals_by_class[cls_idx] += 1
-            t_sla = DEFAULT_SLA_THRESHOLDS[cls_idx]
-            wait = _get_waiting_time(p)
-            deteriorated = _has_deteriorated(p)
-            admitted = _is_admitted(p)
-
-            if deteriorated:
-                adverse_by_class[cls_idx] += 1
-                weighted_adverse_burden += DEFAULT_CLASS_WEIGHTS[cls_idx]
-                breached_by_class[cls_idx] += 1
-            elif admitted:
-                if wait <= t_sla:
-                    adherent_by_class[cls_idx] += 1
-                else:
-                    breached_by_class[cls_idx] += 1
-            else:
-                if wait > t_sla:
-                    breached_by_class[cls_idx] += 1
-                else:
-                    censored_by_class[cls_idx] += 1
-
-    pooled_war = (weighted_adverse_burden / total_arrivals) if total_arrivals > 0 else 0.0
-    pooled_sla_pct: dict[str, float] = {}
-    pooled_adverse_pct: dict[str, float] = {}
-    for cls_idx, cls_name in CLASS_INT_TO_NAME.items():
-        denom = adherent_by_class[cls_idx] + breached_by_class[cls_idx]
-        pooled_sla_pct[cls_name] = (100.0 * adherent_by_class[cls_idx] / denom) if denom > 0 else 100.0
-        cls_arr = arrivals_by_class[cls_idx]
-        pooled_adverse_pct[cls_name] = (100.0 * adverse_by_class[cls_idx] / cls_arr) if cls_arr > 0 else 0.0
-
-    total_adverse = sum(adverse_by_class.values())
-    pooled_adverse_pct["overall"] = (100.0 * total_adverse / total_arrivals) if total_arrivals > 0 else 0.0
-
-    return {
-        "n_measured_arrivals": total_arrivals,
-        "weighted_adverse_burden": weighted_adverse_burden,
-        "pooled_war": pooled_war,
-        "pooled_sla_adherence_pct": pooled_sla_pct,
-        "pooled_adverse_rates_pct": pooled_adverse_pct,
-        "counts": {
-            "arrivals_by_class": {CLASS_INT_TO_NAME[k]: v for k, v in arrivals_by_class.items()},
-            "adverse_by_class": {CLASS_INT_TO_NAME[k]: v for k, v in adverse_by_class.items()},
-            "adherent_by_class": {CLASS_INT_TO_NAME[k]: v for k, v in adherent_by_class.items()},
-            "breached_by_class": {CLASS_INT_TO_NAME[k]: v for k, v in breached_by_class.items()},
-            "censored_by_class": {CLASS_INT_TO_NAME[k]: v for k, v in censored_by_class.items()},
-        },
-    }
 
 
 def evaluate_q_learning_scenarios(
@@ -270,8 +143,8 @@ def evaluate_q_learning_scenarios(
                 episode_patients_list.append(ep_patients)
             ep_b = getattr(env.unwrapped, "B", bed_capacity)
             ep_b_int = (
-                int(ep_b)
-                if ep_b is not None and type(ep_b) is not bool and isinstance(ep_b, (int, np.integer))
+                _coerce_strict_int(ep_b, field_name="bed_capacity")
+                if ep_b is not None
                 else None
             )
             scenario_occupancies.append((_extract_hourly_occupancies(env), ep_b_int))
@@ -294,27 +167,48 @@ def evaluate_q_learning_scenarios(
         "episodes": records,
     }
 
-    util_result = compute_pooled_bed_utilization(scenario_occupancies, measured_hours=336)
-    aggregate["bed_utilization_available"] = util_result["available"]
-    aggregate["pooled_bed_utilization_pct"] = util_result["pooled_bed_utilization_pct"]
-    if util_result["available"]:
-        aggregate["total_occupied_bed_hours"] = util_result["total_occupied_bed_hours"]
-        aggregate["total_available_bed_hours"] = util_result["total_available_bed_hours"]
+    if compute_pooled_bed_utilization is not None:
+        normalized_occ = [
+            (
+                [
+                    _coerce_strict_int(x, field_name=f"scenario[{idx}].hourly_occupancies[{h_idx}]")
+                    for h_idx, x in enumerate(occ)
+                ]
+                if occ is not None
+                else None,
+                _coerce_strict_int(cap, field_name=f"scenario[{idx}].bed_capacity")
+                if cap is not None
+                else None,
+            )
+            for idx, (occ, cap) in enumerate(scenario_occupancies)
+        ]
+        util_result = compute_pooled_bed_utilization(normalized_occ, measured_hours=336)
+        aggregate["bed_utilization_available"] = util_result["available"]
+        aggregate["pooled_bed_utilization_pct"] = util_result["pooled_bed_utilization_pct"]
+        if util_result["available"]:
+            aggregate["total_occupied_bed_hours"] = util_result["total_occupied_bed_hours"]
+            aggregate["total_available_bed_hours"] = util_result["total_available_bed_hours"]
+        else:
+            aggregate["bed_utilization_unavailable_reason"] = util_result["reason"]
     else:
-        aggregate["bed_utilization_unavailable_reason"] = util_result["reason"]
+        aggregate["bed_utilization_available"] = False
+        aggregate["pooled_bed_utilization_pct"] = None
+        aggregate["bed_utilization_unavailable_reason"] = "medialloc_metrics_unavailable"
 
-    if all_have_patient_ledger and episode_patients_list:
-        try:
-            pooled = _pool_cohort_counts(episode_patients_list)
-            aggregate["cohort_metrics_available"] = True
-            aggregate["mean_war"] = pooled["pooled_war"]
-            aggregate["pooled_war"] = pooled["pooled_war"]
-            aggregate["pooled_sla_adherence_pct"] = pooled["pooled_sla_adherence_pct"]
-            aggregate["pooled_adverse_rates_pct"] = pooled["pooled_adverse_rates_pct"]
-            aggregate["cohort_counts"] = pooled["counts"]
-            aggregate["n_measured_arrivals"] = pooled["n_measured_arrivals"]
-        except ImportError:
-            aggregate["cohort_metrics_available"] = False
+    if (
+        all_have_patient_ledger
+        and episode_patients_list
+        and compute_pooled_cohort_metrics is not None
+    ):
+        pooled = compute_pooled_cohort_metrics(episode_patients_list)
+        aggregate["cohort_metrics_available"] = True
+        aggregate["mean_war"] = pooled["pooled_war"]
+        aggregate["pooled_war"] = pooled["pooled_war"]
+        aggregate["pooled_sla_adherence_pct"] = pooled["pooled_sla_adherence_pct"]
+        aggregate["pooled_adverse_rates_pct"] = pooled["pooled_adverse_rates_pct"]
+        aggregate["pooled_wait_times_hours"] = pooled["pooled_wait_times_hours"]
+        aggregate["cohort_counts"] = pooled["cohort_counts"]
+        aggregate["n_measured_arrivals"] = pooled["n_measured_arrivals"]
 
     return aggregate
 

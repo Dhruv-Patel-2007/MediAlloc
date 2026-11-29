@@ -124,7 +124,7 @@ class TestEventOrderSequence:
 
             p_wait = Patient(9002, PatientClass.CRITICAL, 0, 0, 10, 0, False, False, False, False, False)
             env.queues["critical"].append(p_wait)
-            env.rng = np.random.default_rng(0)
+            env.hazard_rng = np.random.default_rng(0)
 
             # WAIT 1: p_k(0) = 0.6 vs draw ~0.63696 -> must survive Step 3a and reach w=1 in Step 3b
             _obs1, rew1, _t1, _tr1, info1 = env.step(3)
