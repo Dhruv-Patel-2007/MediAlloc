@@ -1,0 +1,80 @@
+# MediAlloc v3.3.2 — Experiments Configuration
+# Owner: Member 1 (Environment & Integration Lead)
+# README reference: §9.3 (Staged Run Matrix, Waves 1-3)
+#
+# This file defines training-run seeds and episode budgets.
+# Hyperparameter stubs are marked TODO for Members 3 and 4.
+# Do NOT replace stub values with guessed tuned parameters.
+# Members 3 and 4 must fill in and approve all TODO sections.
+
+# ---------------------------------------------------------------------------
+# Training-Run Seeds (§9.2 Tier 1)
+# 3 independent seeds per algorithm, used to control:
+#   - Neural network weight initialisation (DQN, PPO)
+#   - Q-table tie-breaking (Q-Learning)
+#   - Exploration schedule initialisation
+#   - Master SeedSequence stream for training-episode generation
+# README: "measure training stability: mean ± std across 3 seeds"
+# ---------------------------------------------------------------------------
+
+wave1_training_run_seeds: [42, 123, 7]      # Wave 1: Exp A, R1, all 3 algorithms
+wave2_training_run_seeds: [42, 123, 7]      # Wave 2: best algo on R2 and R3
+wave3_training_run_seeds: [42, 123, 7]      # Wave 3: Exp B workload generalisation
+
+# ---------------------------------------------------------------------------
+# Episode Budgets
+# Approved by M3 and M4 after benchmarking steps/sec on the real ICU environment.
+# Measured throughput: DQN 620.75 steps/sec, PPO 698.20 steps/sec (Python 3.14.7).
+# run_wave.py maps episode_budget * 400 -> PPO total_timesteps automatically.
+# ---------------------------------------------------------------------------
+
+episode_budget_wave1: 1500    # Approved: ~504k steps/seed (~12-16 min/seed)
+episode_budget_wave2: 1500    # Approved: ~504k steps/seed (~12-16 min/seed)
+episode_budget_wave3: 3000    # Approved: ~1.008M steps/seed (~24-32 min/seed)
+
+# ---------------------------------------------------------------------------
+# Q-Learning Hyperparameters (Member 3 — Approved)
+# README §8.2: "masked tabular Q-Learning with epsilon-greedy exploration"
+# ---------------------------------------------------------------------------
+
+q_learning:
+  alpha: null              # TODO Member 3: awaiting M3 final sign-off value
+  epsilon_start: null      # TODO Member 3: awaiting M3 final sign-off value
+  epsilon_min: null        # TODO Member 3: awaiting M3 final sign-off value
+  epsilon_decay: null      # TODO Member 3: awaiting M3 final sign-off value
+  fallback_visit_threshold: 5   # README §8.2: "visit count < 5 → fallback to Fixed Priority"
+
+# ---------------------------------------------------------------------------
+# DQN Hyperparameters (Member 4 — Approved)
+# README §8.2: MLP 13→128→128→4; replay buffer; target network
+# Approved by M4 on 2026-11-29. Confirmed to M1/M2.
+# ---------------------------------------------------------------------------
+
+dqn:
+  hidden_sizes: [128, 128]  # README §8.2: "13 -> 128 -> 128 -> 4"
+  learning_rate: 0.0003
+  batch_size: 64
+  replay_buffer_size: 100000
+  target_update_freq: 500
+  epsilon_start: 1.0
+  epsilon_min: 0.05
+  epsilon_decay_steps: 50000
+  gamma: 0.99               # README §6: discount factor (do not change)
+
+# ---------------------------------------------------------------------------
+# MaskablePPO Hyperparameters (Member 4 — Approved)
+# README §8.2: sb3-contrib MaskablePPO with ActionMasker
+# Approved by M4 on 2026-11-29. Confirmed to M1/M2.
+# NOTE: Do NOT wrap ICUEnvironment with TimeLimit.
+# Truncation at step 336 is handled natively by the environment.
+# See docs/interface_requests.md Interface Request 8.
+# ---------------------------------------------------------------------------
+
+ppo:
+  learning_rate: 0.0003
+  n_steps: 2048
+  batch_size: 64
+  n_epochs: 10
+  gamma: 0.99               # README §6: discount factor (do not change)
+  clip_range: 0.2
+  ent_coef: 0.01
