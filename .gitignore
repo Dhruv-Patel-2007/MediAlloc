@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+.venv311/
+.venv313/
+venv/
+env/
+
+# Pytest / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Tensorboard logs
+runs/
+
+# Model artifacts (tracked via .gitkeep; actual weights are large)
+models/dqn/*.pt
+models/ppo/*.zip
+
+# Training logs (tracked via .gitkeep; actual CSVs committed after runs)
+results/logs/dqn/*.csv
+results/logs/ppo/*.csv
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Jupyter
+.ipynb_checkpoints/
