@@ -188,6 +188,9 @@ class TestCalibrationCLI:
     def test_module_cli_blocks_when_repo_training_inventory_and_budgets_absent(
         self, tmp_path: Path
     ) -> None:
+        exp_cfg = _write_approved_experiments_yaml(
+            tmp_path / "experiments.yaml", (None, None, None)
+        )
         freeze_out = tmp_path / "results" / "freeze_record.json"
         report_out = tmp_path / "results" / "calibration_report.json"
         manifest_out = tmp_path / "calibration_manifest.json"
@@ -204,6 +207,8 @@ class TestCalibrationCLI:
                 str(report_out),
                 "--calibration-manifest",
                 str(manifest_out),
+                "--experiments-config",
+                str(exp_cfg),
                 "--log-dir",
                 str(empty_logs),
             ],
@@ -993,12 +998,35 @@ class TestFreezeRecordIntegrityContract:
 class TestAdditionalPipelineEdgeCases:
     """Verify lazy package exports, weighted-by-arrivals pooling, ledger cross-check, and CLI bad paths."""
 
-    def test_evaluation_package_lazy_exports_preserve_identity(self) -> None:
-        import medialloc.evaluation as eval_pkg
+    def test_evaluation_package_namespace_avoids_eager_import_and_preserves_submodule_identity(
+        self,
+    ) -> None:
+        probe = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import importlib, sys, medialloc.evaluation as pkg; "
+                    "assert getattr(pkg, '__file__', None) is None; "
+                    "assert 'medialloc.evaluation.calibrate' not in sys.modules; "
+                    "sub = importlib.import_module('medialloc.evaluation.calibrate'); "
+                    "assert sub.validate_manifest_schema.__name__ == 'validate_manifest_schema'"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            env=_subprocess_env(),
+            check=False,
+        )
+        assert probe.returncode == 0, probe.stderr
 
-        assert eval_pkg.validate_manifest_schema is cal_mod.validate_manifest_schema
-        assert eval_pkg.validate_manifest_disjointness is cal_mod.validate_manifest_disjointness
-        assert eval_pkg.generate_scenario_manifests is cal_mod.generate_scenario_manifests
+        import medialloc.evaluation as eval_pkg
+        from medialloc.evaluation import calibrate as direct_cal
+
+        assert getattr(eval_pkg, "__file__", None) is None
+        assert direct_cal.validate_manifest_schema is cal_mod.validate_manifest_schema
+        assert direct_cal.validate_manifest_disjointness is cal_mod.validate_manifest_disjointness
+        assert direct_cal.generate_scenario_manifests is cal_mod.generate_scenario_manifests
 
     def test_cli_nonexistent_training_seeds_file_exits_nonzero(self, tmp_path: Path) -> None:
         code = calibrate_main(
