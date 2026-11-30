@@ -1,0 +1,61 @@
+{
+  "algorithm": "ppo",
+  "reward_id": "R3",
+  "experiment": "A",
+  "training_run_seed": 123,
+  "training_episodes_completed": 1497,
+  "training_steps": 600064,
+  "model_path": "models/ppo/R3/expA_R3_seed123.zip",
+  "episode_seed_strategy": "SeedSequence_fresh_per_episode",
+  "observation_version": "1.1",
+  "action_version": "1.1",
+  "environment_version": "3.3.2",
+  "gamma": 0.99,
+  "trained_beds": [
+    8,
+    10,
+    12
+  ],
+  "validated_beds": [
+    8,
+    9,
+    10,
+    11,
+    12
+  ],
+  "class_mix": {
+    "critical": 0.2,
+    "urgent": 0.3,
+    "standard": 0.5
+  },
+  "sla_threshold_hours": {
+    "critical": 2,
+    "urgent": 6,
+    "standard": 12
+  },
+  "validated_episode_hours": 336,
+  "burn_in_hours": 168,
+  "rho_train_min": 0.5,
+  "rho_train_max": 1.3,
+  "rho_validated_cells": [
+    0.6,
+    0.9,
+    1.2
+  ],
+  "validation_manifest_id": "validation_manifest_v1",
+  "test_manifest_id": "test_manifest_v1",
+  "training_complete": true,
+  "config_snapshot": "results/freeze_record_v3_3_2_resealed.json",
+  "git_commit": "c1cb3486fa845cccc9707ed42f81698355876e9a",
+  "library_versions": {
+    "python": "3.14.7",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "scipy": "1.18.1",
+    "gymnasium": "1.4.0",
+    "torch": "2.15.0",
+    "stable-baselines3": "2.9.2",
+    "sb3-contrib": "2.9.2",
+    "pyyaml": "6.0.4"
+  }
+}
