@@ -1,0 +1,736 @@
+{
+  "schema_version": "1.0",
+  "freeze_certified": true,
+  "frozen_at_utc": "2026-11-30T07:47:21.439399+00:00",
+  "frozen_integration_commit_sha": "867cb9eca71ae00c8dcb1df93cac6b1f60a10de8",
+  "calibration_report_path": "results\\calibration_report.json",
+  "calibration_manifest_path": "data\\scenario_manifests\\calibration_manifest.json",
+  "calibration_manifest_id": "calibration_manifest_v1",
+  "calibration_seeds": [
+    300001,
+    300002,
+    300003,
+    300004,
+    300005,
+    300006,
+    300007,
+    300008,
+    300009,
+    300010,
+    300011,
+    300012,
+    300013,
+    300014,
+    300015,
+    300016,
+    300017,
+    300018,
+    300019,
+    300020,
+    300021,
+    300022,
+    300023,
+    300024,
+    300025,
+    300026,
+    300027,
+    300028,
+    300029,
+    300030,
+    300031,
+    300032,
+    300033,
+    300034,
+    300035,
+    300036,
+    300037,
+    300038,
+    300039,
+    300040,
+    300041,
+    300042,
+    300043,
+    300044,
+    300045,
+    300046,
+    300047,
+    300048,
+    300049,
+    300050,
+    300051,
+    300052,
+    300053,
+    300054,
+    300055,
+    300056,
+    300057,
+    300058,
+    300059,
+    300060,
+    300061,
+    300062,
+    300063,
+    300064,
+    300065,
+    300066,
+    300067,
+    300068,
+    300069,
+    300070,
+    300071,
+    300072,
+    300073,
+    300074,
+    300075,
+    300076,
+    300077,
+    300078,
+    300079,
+    300080,
+    300081,
+    300082,
+    300083,
+    300084,
+    300085,
+    300086,
+    300087,
+    300088,
+    300089,
+    300090,
+    300091,
+    300092,
+    300093,
+    300094,
+    300095,
+    300096,
+    300097,
+    300098,
+    300099,
+    300100,
+    300101,
+    300102,
+    300103,
+    300104,
+    300105,
+    300106,
+    300107,
+    300108,
+    300109,
+    300110,
+    300111,
+    300112,
+    300113,
+    300114,
+    300115,
+    300116,
+    300117,
+    300118,
+    300119,
+    300120
+  ],
+  "estimator_seed": 340001,
+  "E_S_rounded": 41.301977,
+  "e_s_rounded_estimator": {
+    "n_samples": 1000000,
+    "estimator_seed": 340001,
+    "overall_mean_rounded_stay_hours": 41.301977,
+    "overall_sample_std_hours": 32.782568563007274,
+    "overall_standard_error_hours": 0.03278256856300727,
+    "class_counts": {
+      "critical": 199471,
+      "urgent": 300310,
+      "standard": 500219
+    },
+    "class_means_rounded_stay_hours": {
+      "critical": 72.4951446576194,
+      "urgent": 48.5561020279045,
+      "standard": 24.508095454191064
+    },
+    "class_sample_std_hours": {
+      "critical": 43.03822091648414,
+      "urgent": 28.875004336941505,
+      "standard": 14.409515170724724
+    },
+    "class_standard_error_hours": {
+      "critical": 0.09636391325737037,
+      "urgent": 0.05269108737869415,
+      "standard": 0.020373670436298053
+    },
+    "class_probabilities": {
+      "critical": 0.2,
+      "urgent": 0.3,
+      "standard": 0.5
+    },
+    "empirical_class_proportions": {
+      "critical": 0.199471,
+      "urgent": 0.30031,
+      "standard": 0.500219
+    },
+    "gamma_cv": 0.6,
+    "gamma_alpha": 2.7777777777777777,
+    "mu_k": {
+      "critical": 72.0,
+      "urgent": 48.0,
+      "standard": 24.0
+    }
+  },
+  "environment_parameters": {
+    "bed_capacities": [
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "train_capacities": [
+      8,
+      10,
+      12
+    ],
+    "heldout_capacities": [
+      9,
+      11
+    ],
+    "burn_in_hours": 168,
+    "measured_hours": 336,
+    "gamma_cv": 0.6,
+    "gamma_alpha": 2.7777777777777777,
+    "mu_k": {
+      "critical": 72.0,
+      "urgent": 48.0,
+      "standard": 24.0
+    },
+    "queue_norm_const": 10.0,
+    "class_mix": {
+      "critical": 0.2,
+      "urgent": 0.3,
+      "standard": 0.5
+    },
+    "class_weights": {
+      "critical": 3,
+      "urgent": 2,
+      "standard": 1
+    },
+    "T_SLA_k": {
+      "critical": 2.0,
+      "urgent": 6.0,
+      "standard": 12.0
+    },
+    "T_haz_k": {
+      "critical": 12.0,
+      "urgent": 24.0,
+      "standard": 48.0
+    },
+    "initial_p0_k": {
+      "critical": 0.02,
+      "urgent": 0.01,
+      "standard": 0.005
+    },
+    "p0_k": {
+      "critical": 0.007025648803589164,
+      "urgent": 0.003512824401794582,
+      "standard": 0.001756412200897291
+    },
+    "adjustment_applied": true
+  },
+  "seed_isolation": {
+    "val_vs_test_disjoint": true,
+    "training_inventory_supplied": true,
+    "training_disjoint": true,
+    "calibration_inventory_supplied": true,
+    "calibration_disjoint": true,
+    "fully_isolated": true,
+    "summary": "Val vs Test: DISJOINT; Training: DISJOINT; Calibration: DISJOINT; Overall: FULLY ISOLATED"
+  },
+  "seed_ranges": {
+    "training": [
+      0,
+      99999
+    ],
+    "validation": [
+      100000,
+      199999
+    ],
+    "test": [
+      200000,
+      299999
+    ],
+    "calibration": [
+      300000,
+      399999
+    ]
+  },
+  "training_seed_inventory": {
+    "source": "episode_seed_stream_schedule",
+    "experiments_config_path": "configs\\experiments.yaml",
+    "count": 8736,
+    "min_seed": 5,
+    "max_seed": 99989,
+    "waves": {
+      "wave1": {
+        "experiment": "A",
+        "training_run_seeds": [
+          42,
+          123,
+          7
+        ],
+        "episode_budget": 1500,
+        "episodes_drawn": 4500
+      },
+      "wave2": {
+        "experiment": "A",
+        "training_run_seeds": [
+          42,
+          123,
+          7
+        ],
+        "episode_budget": 1500,
+        "episodes_drawn": 4500
+      },
+      "wave3": {
+        "experiment": "B",
+        "training_run_seeds": [
+          42,
+          123,
+          7
+        ],
+        "episode_budget": 3000,
+        "episodes_drawn": 9000
+      }
+    }
+  },
+  "calibration_results": {
+    "episode_count": 120,
+    "pooled_rho_ge_1": {
+      "episode_count": 120,
+      "measured_arrivals": 11267,
+      "adverse_events": 1513,
+      "adverse_rate": 0.13428596787077304,
+      "adverse_rate_pct": 13.428596787077304,
+      "weighted_adverse_burden": 1885.0,
+      "war": 0.1673027425224106,
+      "arrivals_by_class": {
+        "critical": 2259,
+        "urgent": 3436,
+        "standard": 5572
+      },
+      "adverse_by_class": {
+        "critical": 91,
+        "urgent": 190,
+        "standard": 1232
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.04028331119964586,
+        "urgent": 0.05529685681024447,
+        "standard": 0.22110552763819097
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.0283311199645855,
+        "urgent": 5.529685681024446,
+        "standard": 22.110552763819097
+      }
+    },
+    "cells": [
+      {
+        "bed_capacity": 8,
+        "workload_rho": 1.0,
+        "episode_count": 10,
+        "measured_arrivals": 607,
+        "adverse_events": 35,
+        "adverse_rate": 0.057660626029654036,
+        "adverse_rate_pct": 5.766062602965404,
+        "weighted_adverse_burden": 48.0,
+        "war": 0.07907742998352553,
+        "arrivals_by_class": {
+          "critical": 115,
+          "urgent": 188,
+          "standard": 304
+        },
+        "adverse_by_class": {
+          "critical": 3,
+          "urgent": 7,
+          "standard": 25
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.02608695652173913,
+          "urgent": 0.03723404255319149,
+          "standard": 0.08223684210526316
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 2.608695652173913,
+          "urgent": 3.723404255319149,
+          "standard": 8.223684210526317
+        }
+      },
+      {
+        "bed_capacity": 8,
+        "workload_rho": 1.1,
+        "episode_count": 10,
+        "measured_arrivals": 661,
+        "adverse_events": 76,
+        "adverse_rate": 0.11497730711043873,
+        "adverse_rate_pct": 11.497730711043873,
+        "weighted_adverse_burden": 96.0,
+        "war": 0.14523449319213314,
+        "arrivals_by_class": {
+          "critical": 143,
+          "urgent": 171,
+          "standard": 347
+        },
+        "adverse_by_class": {
+          "critical": 7,
+          "urgent": 6,
+          "standard": 63
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.04895104895104895,
+          "urgent": 0.03508771929824561,
+          "standard": 0.18155619596541786
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 4.895104895104895,
+          "urgent": 3.508771929824561,
+          "standard": 18.155619596541786
+        }
+      },
+      {
+        "bed_capacity": 8,
+        "workload_rho": 1.2,
+        "episode_count": 10,
+        "measured_arrivals": 792,
+        "adverse_events": 121,
+        "adverse_rate": 0.1527777777777778,
+        "adverse_rate_pct": 15.277777777777779,
+        "weighted_adverse_burden": 165.0,
+        "war": 0.20833333333333334,
+        "arrivals_by_class": {
+          "critical": 166,
+          "urgent": 235,
+          "standard": 391
+        },
+        "adverse_by_class": {
+          "critical": 10,
+          "urgent": 24,
+          "standard": 87
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.060240963855421686,
+          "urgent": 0.10212765957446808,
+          "standard": 0.22250639386189258
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 6.024096385542169,
+          "urgent": 10.212765957446807,
+          "standard": 22.25063938618926
+        }
+      },
+      {
+        "bed_capacity": 8,
+        "workload_rho": 1.3,
+        "episode_count": 10,
+        "measured_arrivals": 827,
+        "adverse_events": 147,
+        "adverse_rate": 0.1777509068923821,
+        "adverse_rate_pct": 17.77509068923821,
+        "weighted_adverse_burden": 188.0,
+        "war": 0.22732769044740025,
+        "arrivals_by_class": {
+          "critical": 176,
+          "urgent": 255,
+          "standard": 396
+        },
+        "adverse_by_class": {
+          "critical": 12,
+          "urgent": 17,
+          "standard": 118
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.06818181818181818,
+          "urgent": 0.06666666666666667,
+          "standard": 0.29797979797979796
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 6.8181818181818175,
+          "urgent": 6.666666666666667,
+          "standard": 29.797979797979796
+        }
+      },
+      {
+        "bed_capacity": 10,
+        "workload_rho": 1.0,
+        "episode_count": 10,
+        "measured_arrivals": 841,
+        "adverse_events": 68,
+        "adverse_rate": 0.08085612366230678,
+        "adverse_rate_pct": 8.085612366230679,
+        "weighted_adverse_burden": 86.0,
+        "war": 0.10225921521997622,
+        "arrivals_by_class": {
+          "critical": 180,
+          "urgent": 240,
+          "standard": 421
+        },
+        "adverse_by_class": {
+          "critical": 3,
+          "urgent": 12,
+          "standard": 53
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.016666666666666666,
+          "urgent": 0.05,
+          "standard": 0.12589073634204276
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 1.6666666666666667,
+          "urgent": 5.0,
+          "standard": 12.589073634204276
+        }
+      },
+      {
+        "bed_capacity": 10,
+        "workload_rho": 1.1,
+        "episode_count": 10,
+        "measured_arrivals": 975,
+        "adverse_events": 105,
+        "adverse_rate": 0.1076923076923077,
+        "adverse_rate_pct": 10.76923076923077,
+        "weighted_adverse_burden": 136.0,
+        "war": 0.13948717948717948,
+        "arrivals_by_class": {
+          "critical": 198,
+          "urgent": 299,
+          "standard": 478
+        },
+        "adverse_by_class": {
+          "critical": 8,
+          "urgent": 15,
+          "standard": 82
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.04040404040404041,
+          "urgent": 0.05016722408026756,
+          "standard": 0.17154811715481172
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 4.040404040404041,
+          "urgent": 5.016722408026756,
+          "standard": 17.154811715481173
+        }
+      },
+      {
+        "bed_capacity": 10,
+        "workload_rho": 1.2,
+        "episode_count": 10,
+        "measured_arrivals": 963,
+        "adverse_events": 132,
+        "adverse_rate": 0.13707165109034267,
+        "adverse_rate_pct": 13.707165109034266,
+        "weighted_adverse_burden": 163.0,
+        "war": 0.16926272066458983,
+        "arrivals_by_class": {
+          "critical": 214,
+          "urgent": 279,
+          "standard": 470
+        },
+        "adverse_by_class": {
+          "critical": 8,
+          "urgent": 15,
+          "standard": 109
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.037383177570093455,
+          "urgent": 0.053763440860215055,
+          "standard": 0.23191489361702128
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 3.7383177570093453,
+          "urgent": 5.376344086021505,
+          "standard": 23.19148936170213
+        }
+      },
+      {
+        "bed_capacity": 10,
+        "workload_rho": 1.3,
+        "episode_count": 10,
+        "measured_arrivals": 1072,
+        "adverse_events": 213,
+        "adverse_rate": 0.19869402985074627,
+        "adverse_rate_pct": 19.86940298507463,
+        "weighted_adverse_burden": 256.0,
+        "war": 0.23880597014925373,
+        "arrivals_by_class": {
+          "critical": 211,
+          "urgent": 332,
+          "standard": 529
+        },
+        "adverse_by_class": {
+          "critical": 11,
+          "urgent": 21,
+          "standard": 181
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.052132701421800945,
+          "urgent": 0.06325301204819277,
+          "standard": 0.34215500945179583
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 5.213270142180095,
+          "urgent": 6.325301204819277,
+          "standard": 34.215500945179585
+        }
+      },
+      {
+        "bed_capacity": 12,
+        "workload_rho": 1.0,
+        "episode_count": 10,
+        "measured_arrivals": 994,
+        "adverse_events": 59,
+        "adverse_rate": 0.059356136820925554,
+        "adverse_rate_pct": 5.935613682092555,
+        "weighted_adverse_burden": 88.0,
+        "war": 0.08853118712273642,
+        "arrivals_by_class": {
+          "critical": 220,
+          "urgent": 312,
+          "standard": 462
+        },
+        "adverse_by_class": {
+          "critical": 7,
+          "urgent": 15,
+          "standard": 37
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.031818181818181815,
+          "urgent": 0.04807692307692308,
+          "standard": 0.08008658008658008
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 3.1818181818181817,
+          "urgent": 4.807692307692308,
+          "standard": 8.008658008658008
+        }
+      },
+      {
+        "bed_capacity": 12,
+        "workload_rho": 1.1,
+        "episode_count": 10,
+        "measured_arrivals": 1055,
+        "adverse_events": 99,
+        "adverse_rate": 0.0938388625592417,
+        "adverse_rate_pct": 9.383886255924171,
+        "weighted_adverse_burden": 125.0,
+        "war": 0.11848341232227488,
+        "arrivals_by_class": {
+          "critical": 193,
+          "urgent": 346,
+          "standard": 516
+        },
+        "adverse_by_class": {
+          "critical": 6,
+          "urgent": 14,
+          "standard": 79
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.031088082901554404,
+          "urgent": 0.04046242774566474,
+          "standard": 0.15310077519379844
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 3.1088082901554404,
+          "urgent": 4.046242774566474,
+          "standard": 15.310077519379844
+        }
+      },
+      {
+        "bed_capacity": 12,
+        "workload_rho": 1.2,
+        "episode_count": 10,
+        "measured_arrivals": 1199,
+        "adverse_events": 199,
+        "adverse_rate": 0.16597164303586323,
+        "adverse_rate_pct": 16.59716430358632,
+        "weighted_adverse_burden": 222.0,
+        "war": 0.18515429524603835,
+        "arrivals_by_class": {
+          "critical": 215,
+          "urgent": 350,
+          "standard": 634
+        },
+        "adverse_by_class": {
+          "critical": 7,
+          "urgent": 9,
+          "standard": 183
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.03255813953488372,
+          "urgent": 0.025714285714285714,
+          "standard": 0.2886435331230284
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 3.255813953488372,
+          "urgent": 2.571428571428571,
+          "standard": 28.86435331230284
+        }
+      },
+      {
+        "bed_capacity": 12,
+        "workload_rho": 1.3,
+        "episode_count": 10,
+        "measured_arrivals": 1281,
+        "adverse_events": 259,
+        "adverse_rate": 0.20218579234972678,
+        "adverse_rate_pct": 20.21857923497268,
+        "weighted_adverse_burden": 312.0,
+        "war": 0.24355971896955503,
+        "arrivals_by_class": {
+          "critical": 228,
+          "urgent": 429,
+          "standard": 624
+        },
+        "adverse_by_class": {
+          "critical": 9,
+          "urgent": 35,
+          "standard": 215
+        },
+        "per_class_adverse_rates": {
+          "critical": 0.039473684210526314,
+          "urgent": 0.08158508158508158,
+          "standard": 0.34455128205128205
+        },
+        "per_class_adverse_rates_pct": {
+          "critical": 3.9473684210526314,
+          "urgent": 8.158508158508159,
+          "standard": 34.455128205128204
+        }
+      }
+    ],
+    "acceptance": {
+      "criterion": "pooled unweighted adverse-event rate (rho >= 1.0) in [5.0%, 15.0%]",
+      "min_rate": 0.05,
+      "max_rate": 0.15,
+      "observed_rate": 0.13428596787077304,
+      "observed_rate_pct": 13.428596787077304,
+      "passed": true
+    },
+    "tuning_attempts": 3
+  },
+  "source_hashes": {
+    "src/medialloc/environment.py": "c8207201d73c7869aff58ab06b15df6e7f2c703e9c80c1ed311923b15a59d718",
+    "src/medialloc/hazards.py": "a966de806fff2c93a7b0ffd0dc64f3a420f3ba064c6e82483260ce6041ac6db0",
+    "src/medialloc/arrivals.py": "20592c0cf833c5ec5fd2a4ee2303d5452f3cc5785d505bfb08b2c6825c1c14cf",
+    "src/medialloc/patients.py": "62ffa4ff00966e50f34a4d4f1f41ca2bb71f2f82e4d7589f8ca01ae95997a6e1",
+    "src/medialloc/observations.py": "a39d12dc230a8ccea88608a3f19e86375b1d972d30279e9b7bdc5929960d8374",
+    "src/medialloc/action_masks.py": "7765facd0e8a76fd3d700f2174f4368dad644dabb3f4ba210c6f65f2dfccfc73",
+    "src/medialloc/rewards.py": "532216c1dd047c3f783156b4a124d909cdb234deaf254094c048985fc4b1740f"
+  },
+  "artifact_hashes": {
+    "validation_manifest_sha256": "031a3024ac5d47c0721ef93e87746ec7e21ae4be3c6833299c3625b413e773bc",
+    "test_manifest_sha256": "80f49bd94e68de4a61cd815c0e3eeeeaf5467f9c6a3545669827ff11f6c32226",
+    "calibration_manifest_sha256": "60829f6198499d79b3c5d0840f3a6db948c96afa548507cb3195e35f8c35d3e1",
+    "calibration_report_sha256": "b8c52a439a2f8cd22eb4ecffb9c6740e6f09647662797d516749a9c468f3fecf",
+    "environment_config_sha256": "6da208085539c04ae05fab9ae6748cf0164ae6331f9a22adb0ee78e675692cf3",
+    "scenarios_config_sha256": "2ba4d0092cf15e20b8696a7c0f0a9b14fc7082e015d6ede5ff343ed0146f86b6",
+    "rewards_config_sha256": "fec4292fe693359b9ad8f979cd131cca176baaeaf4d2b64351121174d7b0f1dd",
+    "experiments_config_sha256": "b0bbc130a3ef2265f4404edd6f397eb2aa1a0cfb995c8951b84d31b06072f68c"
+  }
+}
