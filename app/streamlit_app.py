@@ -635,7 +635,8 @@ def render_live_replay():
             with c2:
                 live_rho = st.slider("Offered Load (ρ)", 0.5, 1.3, 1.0, 0.05, key="live_rho")
             with c3:
-                live_seed = st.number_input("Scenario Seed", 0, 999999, 100001, key="live_seed")
+                live_seed = st.number_input("Scenario Seed", 100000, 199999, 100001, key="live_seed")
+            st.caption("ℹ️ In validation manifest mode, bed capacity B and offered load ρ are dynamically configured by the scenario definition in `validation_manifest.json`.")
 
             if "live_env" not in st.session_state:
                 st.session_state.live_env = None
@@ -669,9 +670,10 @@ def render_live_replay():
                 occ_beds = info.get("occupied_beds", 0)
                 q_counts = info.get("queue_counts", {0: 0, 1: 0, 2: 0})
 
+                actual_b = getattr(getattr(st.session_state.live_env, "unwrapped", st.session_state.live_env), "B", live_cap)
                 lm1, lm2, lm3, lm4, lm5 = st.columns(5)
                 lm1.metric("🕐 Measured Hour", f"{current_hour} / 336")
-                lm2.metric("🛏️ Occupied Beds", f"{occ_beds} / {live_cap}", delta=f"{free_beds} Free")
+                lm2.metric("🛏️ Occupied Beds", f"{occ_beds} / {actual_b}", delta=f"{free_beds} Free")
                 lm3.metric("🔴 Critical Queue", str(q_counts.get(0, 0)))
                 lm4.metric("🟠 Urgent Queue", str(q_counts.get(1, 0)))
                 lm5.metric("🟢 Standard Queue", str(q_counts.get(2, 0)))
@@ -712,7 +714,7 @@ def render_live_replay():
 def render_policy_comparison():
     st.markdown("<h2 class='section-header'>📊 Policy Comparison — All 8 Policies</h2>",
                 unsafe_allow_html=True)
-    st.caption("Direct comparison on common held-out test manifests under identical random seeds.")
+    st.caption("Direct comparison on common scenario manifests under identical random seeds.")
 
     df = load_policy_table()
     if df is None:
@@ -797,9 +799,9 @@ def render_policy_comparison():
         st.dataframe(styled, use_container_width=True, hide_index=True)
         st.caption(
             "ℹ️ **Evaluation Provenance & Protocol:** "
-            "1) **Baseline Benchmarks** are evaluated on common test scenarios as reference points; "
-            "2) **Tabular Q-Learning** reflects verified Wave 1 empirical results; "
-            "3) **DQN & MaskablePPO** rows will populate post-freeze multi-seed runs once handed off by M4 under M2 authorization. "
+            "1) **Baseline Benchmarks** are evaluated on common scenarios as reference points; "
+            "2) **Tabular Q-Learning** reflects verified Wave 1 empirical run results; "
+            "3) **DQN & MaskablePPO** reflect verified Wave 1 empirical runs from trained checkpoints. "
             "Candidate policies breaching the −5.0 pp safety margin on any class are marked ❌ Infeasible."
         )
 

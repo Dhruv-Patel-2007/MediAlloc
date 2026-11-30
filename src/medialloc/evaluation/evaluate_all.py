@@ -436,35 +436,59 @@ def _instantiate_env(
             E_S_rounded_override=E_S_rounded_override,
         )
 
-    candidates: dict[str, Any] = {
-        "B": bed_capacity,
-        "rho": rho,
-        "bed_capacity": bed_capacity,
-        "workload_rho": rho,
-        "scenario_seed": scenario_seed,
-        "seed": scenario_seed,
-        "manifest_path": manifest_path,
-        "seed_role": seed_role,
-        "reward_id": reward_id,
-        "E_S_rounded_override": E_S_rounded_override,
-    }
     sig = inspect.signature(env_factory)
+    param_names = {
+        name
+        for name, p in sig.parameters.items()
+        if p.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        )
+    }
     accepts_var_kw = any(
         p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
     )
-    if accepts_var_kw:
-        filtered = {k: v for k, v in candidates.items() if v is not None}
-    else:
-        accepted = {
-            name
-            for name, p in sig.parameters.items()
-            if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
-        }
-        filtered = {
-            k: v
-            for k, v in candidates.items()
-            if k in accepted and (v is not None or k in ("manifest_path", "seed_role", "E_S_rounded_override"))
-        }
+
+    # Build filtered kwargs — never pass both canonical and alias names simultaneously.
+    # Priority order: M1 canonical first (B, rho), then alt names only if canonical absent.
+    # For **kwargs factories use only canonical M1 names; never pass both B and bed_capacity, etc.
+    filtered: dict[str, Any] = {}
+
+    def _pick(canonical: str, alt: str, value: Any) -> None:
+        """Add canonical or alt key (never both) if value is non-None and factory accepts it."""
+        if value is None:
+            return
+        if accepts_var_kw or canonical in param_names:
+            filtered[canonical] = value
+        elif alt in param_names:
+            filtered[alt] = value
+
+    _pick("B", "bed_capacity", bed_capacity)
+    _pick("rho", "workload_rho", rho)
+
+    # scenario_seed: canonical for M1 is seed (passed via reset()), not a constructor param.
+    # Only pass to factory if it explicitly declares a matching parameter name.
+    if scenario_seed is not None:
+        if "scenario_seed" in param_names:
+            filtered["scenario_seed"] = scenario_seed
+        elif "seed" in param_names:
+            filtered["seed"] = scenario_seed
+        # If factory accepts **kwargs, do NOT inject scenario_seed automatically —
+        # ICUEnvironment does not take it as a constructor arg; it is used in reset().
+
+    # Remaining shared params passed when factory accepts them or accepts **kwargs.
+    for key, val in (
+        ("manifest_path", manifest_path),
+        ("seed_role", seed_role),
+        ("reward_id", reward_id),
+        ("E_S_rounded_override", E_S_rounded_override),
+    ):
+        if val is None and key not in ("manifest_path", "seed_role", "E_S_rounded_override"):
+            continue  # skip None optionals
+        if accepts_var_kw or key in param_names:
+            if val is not None:
+                filtered[key] = val
+
     return env_factory(**filtered)
 
 
@@ -509,9 +533,9 @@ def test_scenario_environment_instantiation() -> None:
         assert "bed_capacity" not in env.kwargs, "bed_capacity was passed instead of B"
         assert "workload_rho" not in env.kwargs, "workload_rho was passed instead of rho"
 
-    # 2. Factory mapping with M1 signature (B, rho)
+    # 2. Factory mapping with M1 signature and **kwargs (proves no duplicate aliases passed)
     def factory_m1(B: int, rho: float, seed_role: str | None = None, reward_id: str = "R1", **kwargs: Any) -> dict[str, Any]:
-        return {"B": B, "rho": rho, "seed_role": seed_role, "reward_id": reward_id}
+        return {"B": B, "rho": rho, "seed_role": seed_role, "reward_id": reward_id, "extra": kwargs}
 
     res_m1 = _instantiate_env(
         env_factory=factory_m1,
@@ -523,9 +547,32 @@ def test_scenario_environment_instantiation() -> None:
         seed_role="validation",
     )
     assert res_m1["B"] == 11 and res_m1["rho"] == 0.95, f"Factory M1 failed: {res_m1}"
+    assert "bed_capacity" not in res_m1["extra"], "bed_capacity duplicate alias leaked into **kwargs"
+    assert "workload_rho" not in res_m1["extra"], "workload_rho duplicate alias leaked into **kwargs"
+    assert "scenario_seed" not in res_m1["extra"], "scenario_seed leaked into **kwargs"
+    assert "seed" not in res_m1["extra"], "seed leaked into **kwargs"
 
-    # 3. Factory mapping with alternative signature (bed_capacity, workload_rho)
-    def factory_alt(bed_capacity: int, workload_rho: float, scenario_seed: int, **kwargs: Any) -> dict[str, Any]:
+    # 3. Factory mapping accepting purely **kwargs (proves canonical M1 names only)
+    def factory_generic(**kwargs: Any) -> dict[str, Any]:
+        return dict(kwargs)
+
+    res_generic = _instantiate_env(
+        env_factory=factory_generic,
+        icu_env_cls=_MockICUEnv,
+        bed_capacity=10,
+        rho=1.00,
+        scenario_seed=100006,
+        manifest_path=None,
+        seed_role="validation",
+        reward_id="R2",
+    )
+    assert res_generic.get("B") == 10 and res_generic.get("rho") == 1.00
+    assert "bed_capacity" not in res_generic, "duplicate bed_capacity passed to generic **kwargs factory"
+    assert "workload_rho" not in res_generic, "duplicate workload_rho passed to generic **kwargs factory"
+    assert "scenario_seed" not in res_generic and "seed" not in res_generic
+
+    # 4. Factory mapping with alternative signature (bed_capacity, workload_rho, scenario_seed)
+    def factory_alt(bed_capacity: int, workload_rho: float, scenario_seed: int) -> dict[str, Any]:
         return {"b": bed_capacity, "rho": workload_rho, "seed": scenario_seed}
 
     res_alt = _instantiate_env(
@@ -537,6 +584,23 @@ def test_scenario_environment_instantiation() -> None:
         manifest_path=None,
     )
     assert res_alt["b"] == 9 and res_alt["rho"] == 1.05 and res_alt["seed"] == 100010, f"Factory Alt failed: {res_alt}"
+
+    # 5. Manifest-backed instantiation mapping (manifest governs B and rho; constructor receives manifest_path)
+    env_manifest = _instantiate_env(
+        env_factory=None,
+        icu_env_cls=_MockICUEnv,
+        bed_capacity=8,
+        rho=0.85,
+        scenario_seed=100001,
+        manifest_path="data/scenario_manifests/validation_manifest.json",
+        seed_role="validation",
+        reward_id="R1",
+    )
+    assert env_manifest.manifest_path == "data/scenario_manifests/validation_manifest.json"
+    assert env_manifest.seed_role == "validation"
+    assert env_manifest.reward_id == "R1"
+    assert env_manifest.B is None, "Constructor should not receive B when manifest_path is specified"
+    assert env_manifest.rho is None, "Constructor should not receive rho when manifest_path is specified"
 
 
 def evaluate_policy_on_scenarios(
@@ -599,19 +663,19 @@ def evaluate_policy_on_scenarios(
         seed = int(sc["scenario_seed"] if "scenario_seed" in sc else sc["seed"])
         sc_seed_role = sc.get("seed_role", seed_role)
 
-        env = _instantiate_env(
-            env_factory=env_factory,
-            icu_env_cls=ICUEnvironment,
-            bed_capacity=b_cap,
-            rho=rho,
-            scenario_seed=seed,
-            manifest_path=manifest_path,
-            seed_role=sc_seed_role,
-            reward_id=reward_id,
-            E_S_rounded_override=E_S_rounded_override,
-        )
-
+        env = None
         try:
+            env = _instantiate_env(
+                env_factory=env_factory,
+                icu_env_cls=ICUEnvironment,
+                bed_capacity=b_cap,
+                rho=rho,
+                scenario_seed=seed,
+                manifest_path=manifest_path,
+                seed_role=sc_seed_role,
+                reward_id=reward_id,
+                E_S_rounded_override=E_S_rounded_override,
+            )
             obs, info = env.reset(seed=seed)
             done = False
             step_count = 0
@@ -640,7 +704,7 @@ def evaluate_policy_on_scenarios(
             scenario_occupancies.append((occupancies, effective_b))
 
         finally:
-            if hasattr(env, "close"):
+            if env is not None and hasattr(env, "close"):
                 env.close()
 
     pooled_metrics = compute_pooled_cohort_metrics(scenario_patients_list, total_measured_hours=measured_hours)
