@@ -242,13 +242,92 @@ def test_episode_seed_stream_and_freeze_gate(tmp_path: Path) -> None:
     assert all(0.5 <= s["rho"] <= 1.0 for s in specs_b)
 
 
+def _build_valid_freeze_fixture(tmp_path: Path) -> tuple[Path, Path, dict[str, Any]]:
+    """Build a valid certified freeze_record.json + calibration_report.json pair for unit tests."""
+    import hashlib
+    import subprocess
+
+    commit_sha = "0" * 40
+    if Path(".git").exists():
+        proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0 and len(proc.stdout.strip()) == 40:
+            commit_sha = proc.stdout.strip()
+
+    cal_manifest_path = tmp_path / "calibration_manifest.json"
+    cal_manifest = {
+        "manifest_id": "cal_test_v1",
+        "scenarios": [
+            {"scenario_id": "c1", "scenario_seed": 300001},
+            {"scenario_id": "c2", "scenario_seed": 300002},
+        ],
+    }
+    cal_manifest_path.write_text(json.dumps(cal_manifest), encoding="utf-8")
+
+    cal_report_path = tmp_path / "calibration_report.json"
+    cal_report = {
+        "status": "passed",
+        "calibration_manifest_id": "cal_test_v1",
+        "calibration_seeds": [300001, 300002],
+        "acceptance": {"passed": True},
+        "parameters": {
+            "E_S_rounded": 41.301977,
+            "calibrated_p0_k": {
+                "critical": 0.0070256488,
+                "urgent": 0.0035128244,
+                "standard": 0.0017564122,
+            },
+            "T_haz_k": {"critical": 12.0, "urgent": 24.0, "standard": 48.0},
+        },
+    }
+    cal_report_path.write_text(json.dumps(cal_report), encoding="utf-8")
+
+    dqn_bytes = Path("src/medialloc/agents/dqn.py").read_bytes()
+    freeze_payload: dict[str, Any] = {
+        "freeze_certified": True,
+        "frozen_integration_commit_sha": commit_sha,
+        "calibration_manifest_id": "cal_test_v1",
+        "calibration_manifest_path": str(cal_manifest_path),
+        "calibration_report_path": str(cal_report_path),
+        "calibration_seeds": [300001, 300002],
+        "E_S_rounded": 41.301977,
+        "seed_isolation": {"fully_isolated": True},
+        "environment_parameters": {
+            "p0_k": {
+                "critical": 0.0070256488,
+                "urgent": 0.0035128244,
+                "standard": 0.0017564122,
+            },
+            "T_haz_k": {"critical": 12.0, "urgent": 24.0, "standard": 48.0},
+        },
+        "calibration_results": {"acceptance": {"passed": True}},
+        "source_hashes": {
+            "src/medialloc/agents/dqn.py": hashlib.sha256(dqn_bytes).hexdigest(),
+        },
+        "artifact_hashes": {
+            "calibration_manifest_sha256": hashlib.sha256(
+                cal_manifest_path.read_bytes()
+            ).hexdigest(),
+            "calibration_report_sha256": hashlib.sha256(
+                cal_report_path.read_bytes()
+            ).hexdigest(),
+        },
+    }
+    freeze_file = tmp_path / "freeze_record.json"
+    freeze_file.write_text(json.dumps(freeze_payload), encoding="utf-8")
+    return freeze_file, cal_report_path, freeze_payload
+
+
 def test_wave_training_and_unseen_seed_inference_without_retraining(
     tmp_path: Path,
 ) -> None:
     run_wave = _require_run_wave().run_wave
 
-    freeze_file = tmp_path / "freeze_record.json"
-    freeze_file.write_text(json.dumps({"status": "frozen"}), encoding="utf-8")
+    freeze_file, cal_report_file, _ = _build_valid_freeze_fixture(tmp_path)
 
     results = run_wave(
         1,
@@ -273,6 +352,7 @@ def test_wave_training_and_unseen_seed_inference_without_retraining(
         env_factory=MockMediAllocEnv,
         validation_scenarios=[101, 102],
         freeze_record_path=freeze_file,
+        calibration_report_path=cal_report_file,
         output_root=tmp_path / "models",
         log_root=tmp_path / "logs",
         allow_unfrozen=False,
@@ -1639,3 +1719,55 @@ def test_calibration_disjointness_non_empty_inventory_missing_calibrate_warns_un
     assert "medialloc.evaluation.calibrate is unavailable" in msg
     assert "unverified" in msg
     assert "fully_isolated" not in msg and "approved" not in msg.lower()
+
+
+def test_hardened_freeze_gate_validation_and_smoke_restriction(tmp_path: Path) -> None:
+    """Verify hardened freeze gate rejects uncertified, mismatched, or non-smoke bypass runs."""
+    freeze_file, cal_report_file, base_payload = _build_valid_freeze_fixture(tmp_path)
+
+    # 1. Valid certified freeze record passes
+    loaded = ensure_freeze_gate(
+        freeze_file,
+        allow_unfrozen=False,
+        calibration_report_path=cal_report_file,
+        calibration_manifest_path=base_payload["calibration_manifest_path"],
+    )
+    assert loaded is not None and loaded["freeze_certified"] is True
+
+    # 2. allow_unfrozen=True is rejected outside smoke tests
+    with pytest.raises(ValueError, match="restricted to smoke tests"):
+        ensure_freeze_gate(tmp_path / "missing.json", allow_unfrozen=True, is_smoke_test=False)
+
+    # 3. Missing freeze_certified=True is rejected
+    bad_cert = dict(base_payload, freeze_certified=False)
+    bad_file = tmp_path / "bad_cert.json"
+    bad_file.write_text(json.dumps(bad_cert), encoding="utf-8")
+    with pytest.raises(ValueError, match="freeze_certified"):
+        ensure_freeze_gate(bad_file, calibration_report_path=cal_report_file)
+
+    # 4. Source SHA-256 mismatch is rejected
+    bad_src = dict(base_payload)
+    bad_src["source_hashes"] = {"src/medialloc/agents/dqn.py": "f" * 64}
+    bad_src_file = tmp_path / "bad_src.json"
+    bad_src_file.write_text(json.dumps(bad_src), encoding="utf-8")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        ensure_freeze_gate(bad_src_file, calibration_report_path=cal_report_file)
+
+    # 5. Calibrated p0_k parity mismatch against calibration_report.json is rejected
+    bad_p0 = json.loads(json.dumps(base_payload))
+    bad_p0["environment_parameters"]["p0_k"]["critical"] = 0.02
+    bad_p0_file = tmp_path / "bad_p0.json"
+    bad_p0_file.write_text(json.dumps(bad_p0), encoding="utf-8")
+    with pytest.raises(ValueError, match="p0_k.critical"):
+        ensure_freeze_gate(
+            bad_p0_file,
+            calibration_report_path=cal_report_file,
+            calibration_manifest_path=base_payload["calibration_manifest_path"],
+        )
+
+    # 6. Invalid commit SHA format is rejected
+    bad_sha = dict(base_payload, frozen_integration_commit_sha="not-a-sha")
+    bad_sha_file = tmp_path / "bad_sha.json"
+    bad_sha_file.write_text(json.dumps(bad_sha), encoding="utf-8")
+    with pytest.raises(ValueError, match="frozen_integration_commit_sha"):
+        ensure_freeze_gate(bad_sha_file, calibration_report_path=cal_report_file)

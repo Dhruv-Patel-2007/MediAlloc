@@ -398,6 +398,23 @@ def _train_single_run(
     )
 
 
+def _is_smoke_budget_config(
+    cfg: dict[str, Any],
+    wave: int,
+    *,
+    config_path: str | Path | None,
+) -> bool:
+    """Return True only for small in-memory/override smoke-test budgets."""
+    if config_path is not None:
+        return False
+    wave_budget = cfg.get(f"episode_budget_wave{wave}")
+    dqn_eps = (cfg.get("dqn") or {}).get("num_episodes", wave_budget)
+    ppo_steps = (cfg.get("ppo") or {}).get("total_timesteps")
+    dqn_ok = dqn_eps is None or int(dqn_eps) <= 20
+    ppo_ok = ppo_steps is None or int(ppo_steps) <= 2000
+    return dqn_ok and ppo_ok
+
+
 def run_wave(
     wave: Literal[1, 2, 3],
     *,
@@ -421,16 +438,14 @@ def run_wave(
     smoke_test: bool = False,
 ) -> list[dict[str, Any]]:
     """Execute Wave 1 (Exp A/R1), Wave 2 (Exp A/R2+R3), or Wave 3 (Exp B/R1)."""
-    ensure_freeze_gate(
-        freeze_record_path=freeze_record_path,
-        allow_unfrozen=allow_unfrozen,
-    )
-
     cfg = _merge_experiments_config(load_experiments_config(config_path), config_override)
     yaml_seeds = cfg.get(f"wave{wave}_training_run_seeds") or cfg.get("seeds") or DEFAULT_SEEDS
     run_seeds = [int(s) for s in (seeds or yaml_seeds)]
     exp_cfg_path = config_path if config_path is not None else "configs/experiments.yaml"
     yaml_active = config_path is not None and Path(config_path).exists()
+    effective_smoke_test = smoke_test or _is_smoke_budget_config(
+        cfg, wave, config_path=config_path
+    )
     results: list[dict[str, Any]] = []
 
     if wave == 1:
@@ -447,6 +462,12 @@ def run_wave(
                 algorithms=wave_algos,
                 config_path=exp_cfg_path,
             )
+        ensure_freeze_gate(
+            freeze_record_path=freeze_record_path,
+            allow_unfrozen=allow_unfrozen,
+            is_smoke_test=effective_smoke_test,
+            calibration_report_path=calibration_report_path,
+        )
         for algo in wave_algos:
             for seed in run_seeds:
                 results.append(
@@ -483,6 +504,12 @@ def run_wave(
                 algorithms=[selected_algorithm],
                 config_path=exp_cfg_path,
             )
+        ensure_freeze_gate(
+            freeze_record_path=freeze_record_path,
+            allow_unfrozen=allow_unfrozen,
+            is_smoke_test=effective_smoke_test,
+            calibration_report_path=calibration_report_path,
+        )
         for reward_id in ("R2", "R3"):
             for seed in run_seeds:
                 results.append(
@@ -519,6 +546,12 @@ def run_wave(
                 algorithms=[selected_algorithm],
                 config_path=exp_cfg_path,
             )
+        ensure_freeze_gate(
+            freeze_record_path=freeze_record_path,
+            allow_unfrozen=allow_unfrozen,
+            is_smoke_test=effective_smoke_test,
+            calibration_report_path=calibration_report_path,
+        )
         for seed in run_seeds:
             results.append(
                 _train_single_run(

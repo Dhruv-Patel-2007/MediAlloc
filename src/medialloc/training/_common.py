@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import inspect
 import json
+import math
+import re
+import subprocess
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -210,27 +214,308 @@ def collect_training_seeds_from_logs(log_dir: str | Path) -> list[int]:
     return sorted(seeds)
 
 
+_SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_REQUIRED_PRIORITY_CLASSES: tuple[str, ...] = ("critical", "urgent", "standard")
+_ARTIFACT_HASH_PATH_MAP: dict[str, str] = {
+    "validation_manifest_sha256": "data/scenario_manifests/validation_manifest.json",
+    "test_manifest_sha256": "data/scenario_manifests/test_manifest.json",
+    "environment_config_sha256": "configs/environment.yaml",
+    "scenarios_config_sha256": "configs/scenarios.yaml",
+    "rewards_config_sha256": "configs/rewards.yaml",
+    "experiments_config_sha256": "configs/experiments.yaml",
+}
+
+
+def _sha256_file(path: Path) -> str:
+    """Compute lowercase hexadecimal SHA-256 digest of a file."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _normalize_repo_relpath(raw_path: str) -> Path:
+    """Normalize a repo-relative path string (handles Windows or POSIX separators)."""
+    return Path(*raw_path.replace("\\", "/").split("/"))
+
+
+def _validate_class_float_map(
+    mapping: Any,
+    label: str,
+    *,
+    positive: bool = True,
+) -> dict[str, float]:
+    """Validate a `{critical, urgent, standard}` numeric mapping."""
+    if not isinstance(mapping, dict):
+        raise ValueError(f"Mandatory Freeze Gate failed: `{label}` must be a mapping.")
+    parsed: dict[str, float] = {}
+    for cls_name in _REQUIRED_PRIORITY_CLASSES:
+        if cls_name not in mapping:
+            raise ValueError(
+                f"Mandatory Freeze Gate failed: `{label}` missing class `{cls_name}`."
+            )
+        raw_val = mapping[cls_name]
+        if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)):
+            raise ValueError(
+                f"Mandatory Freeze Gate failed: `{label}.{cls_name}` must be numeric."
+            )
+        val = float(raw_val)
+        if not math.isfinite(val) or (positive and val <= 0.0):
+            raise ValueError(
+                f"Mandatory Freeze Gate failed: `{label}.{cls_name}` must be finite and positive."
+            )
+        parsed[cls_name] = val
+    return parsed
+
+
+def _verify_git_commit_exists(commit_sha: str, repo_root: Path) -> None:
+    """Verify `commit_sha` exists in git history when running inside a git repository."""
+    if not (repo_root / ".git").exists():
+        return
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo_root), "cat-file", "-e", f"{commit_sha}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return
+    if proc.returncode != 0:
+        raise ValueError(
+            "Mandatory Freeze Gate failed: `frozen_integration_commit_sha` "
+            f"{commit_sha!r} does not resolve to a valid git commit in `{repo_root}`."
+        )
+
+
+def _validate_freeze_record_contents(
+    record: dict[str, Any],
+    *,
+    freeze_path: Path,
+    repo_root: Path | None = None,
+    calibration_report_path: str | Path | None = None,
+    calibration_manifest_path: str | Path | None = None,
+    environment_config_path: str | Path | None = None,
+    verify_git_commit: bool = True,
+) -> dict[str, Any]:
+    """Validate freeze certification, commit SHA, calibration parity, config parity, and SHA-256 hashes."""
+    if not isinstance(record, dict):
+        raise ValueError("Mandatory Freeze Gate failed: freeze record must be a JSON object.")
+
+    if record.get("freeze_certified") is not True:
+        raise ValueError(
+            "Mandatory Freeze Gate failed: `freeze_certified` must be strictly `true`."
+        )
+
+    commit_sha = record.get("frozen_integration_commit_sha")
+    if not isinstance(commit_sha, str) or not _SHA1_RE.match(commit_sha):
+        raise ValueError(
+            "Mandatory Freeze Gate failed: `frozen_integration_commit_sha` must be a 40-char hex SHA-1."
+        )
+
+    base_root = repo_root if repo_root is not None else Path.cwd()
+    if verify_git_commit:
+        _verify_git_commit_exists(commit_sha, base_root)
+
+    isolation = record.get("seed_isolation")
+    if not isinstance(isolation, dict) or isolation.get("fully_isolated") is not True:
+        raise ValueError(
+            "Mandatory Freeze Gate failed: `seed_isolation.fully_isolated` must be `true`."
+        )
+
+    e_s_raw = record.get("E_S_rounded")
+    if isinstance(e_s_raw, bool) or not isinstance(e_s_raw, (int, float)) or not math.isfinite(float(e_s_raw)) or float(e_s_raw) <= 0.0:
+        raise ValueError("Mandatory Freeze Gate failed: `E_S_rounded` must be a positive finite float.")
+    freeze_e_s = float(e_s_raw)
+
+    env_params = record.get("environment_parameters")
+    if not isinstance(env_params, dict):
+        raise ValueError("Mandatory Freeze Gate failed: missing `environment_parameters` object.")
+    freeze_p0 = _validate_class_float_map(env_params.get("p0_k"), "environment_parameters.p0_k")
+    freeze_thaz = _validate_class_float_map(env_params.get("T_haz_k"), "environment_parameters.T_haz_k")
+
+    cal_results = record.get("calibration_results")
+    if not isinstance(cal_results, dict) or not (cal_results.get("acceptance") or {}).get("passed") is True:
+        raise ValueError(
+            "Mandatory Freeze Gate failed: `calibration_results.acceptance.passed` must be `true`."
+        )
+
+    # Validate source_hashes
+    source_hashes = record.get("source_hashes")
+    if not isinstance(source_hashes, dict) or not source_hashes:
+        raise ValueError("Mandatory Freeze Gate failed: missing non-empty `source_hashes` mapping.")
+    for rel_path_str, expected_hash in source_hashes.items():
+        if not isinstance(expected_hash, str) or not _SHA256_RE.match(expected_hash):
+            raise ValueError(
+                f"Mandatory Freeze Gate failed: invalid SHA-256 hex for source `{rel_path_str}`."
+            )
+        candidate = base_root / _normalize_repo_relpath(rel_path_str)
+        if candidate.exists():
+            actual_hash = _sha256_file(candidate)
+            if actual_hash != expected_hash:
+                raise ValueError(
+                    f"Mandatory Freeze Gate failed: SHA-256 mismatch for `{rel_path_str}` "
+                    f"(expected {expected_hash}, got {actual_hash})."
+                )
+
+    # Validate artifact_hashes
+    artifact_hashes = record.get("artifact_hashes")
+    if not isinstance(artifact_hashes, dict) or not artifact_hashes:
+        raise ValueError("Mandatory Freeze Gate failed: missing non-empty `artifact_hashes` mapping.")
+    for key, expected_hash in artifact_hashes.items():
+        if not isinstance(expected_hash, str) or not _SHA256_RE.match(expected_hash):
+            raise ValueError(
+                f"Mandatory Freeze Gate failed: invalid SHA-256 hex for artifact `{key}`."
+            )
+
+    raw_cal_report = (
+        Path(calibration_report_path)
+        if calibration_report_path is not None
+        else base_root / _normalize_repo_relpath(str(record.get("calibration_report_path", "results/calibration_report.json")))
+    )
+    raw_cal_manifest = (
+        Path(calibration_manifest_path)
+        if calibration_manifest_path is not None
+        else base_root / _normalize_repo_relpath(str(record.get("calibration_manifest_path", "data/scenario_manifests/calibration_manifest.json")))
+    )
+
+    artifact_paths: dict[str, Path] = {
+        key: base_root / _normalize_repo_relpath(rel_p)
+        for key, rel_p in _ARTIFACT_HASH_PATH_MAP.items()
+    }
+    artifact_paths["calibration_report_sha256"] = raw_cal_report
+    artifact_paths["calibration_manifest_sha256"] = raw_cal_manifest
+
+    for key, expected_hash in artifact_hashes.items():
+        target = artifact_paths.get(key)
+        if target is not None and target.exists():
+            actual_hash = _sha256_file(target)
+            if actual_hash != expected_hash:
+                raise ValueError(
+                    f"Mandatory Freeze Gate failed: SHA-256 mismatch for `{key}` (`{target}`) "
+                    f"(expected {expected_hash}, got {actual_hash})."
+                )
+
+    # Validate calibration_report.json parity when present
+    if raw_cal_report.exists():
+        with raw_cal_report.open("r", encoding="utf-8") as handle:
+            cal_report = json.load(handle)
+        if cal_report.get("status") != "passed" or (cal_report.get("acceptance") or {}).get("passed") is not True:
+            raise ValueError(
+                f"Mandatory Freeze Gate failed: calibration report `{raw_cal_report}` did not pass acceptance."
+            )
+        if cal_report.get("calibration_manifest_id") != record.get("calibration_manifest_id"):
+            raise ValueError(
+                "Mandatory Freeze Gate failed: `calibration_manifest_id` mismatch between freeze record and calibration report."
+            )
+        if cal_report.get("calibration_seeds") != record.get("calibration_seeds"):
+            raise ValueError(
+                "Mandatory Freeze Gate failed: `calibration_seeds` mismatch between freeze record and calibration report."
+            )
+        cal_params = cal_report.get("parameters") or {}
+        cal_e_s = cal_params.get("E_S_rounded")
+        if cal_e_s is None or not math.isclose(freeze_e_s, float(cal_e_s), rel_tol=0.0, abs_tol=1e-9):
+            raise ValueError(
+                f"Mandatory Freeze Gate failed: `E_S_rounded` mismatch (freeze={freeze_e_s}, report={cal_e_s})."
+            )
+        cal_p0 = _validate_class_float_map(cal_params.get("calibrated_p0_k"), "calibration_report.parameters.calibrated_p0_k")
+        cal_thaz = _validate_class_float_map(cal_params.get("T_haz_k"), "calibration_report.parameters.T_haz_k")
+        for cls_name in _REQUIRED_PRIORITY_CLASSES:
+            if not math.isclose(freeze_p0[cls_name], cal_p0[cls_name], rel_tol=0.0, abs_tol=1e-12):
+                raise ValueError(
+                    f"Mandatory Freeze Gate failed: calibrated `p0_k.{cls_name}` mismatch "
+                    f"(freeze={freeze_p0[cls_name]}, report={cal_p0[cls_name]})."
+                )
+            if not math.isclose(freeze_thaz[cls_name], cal_thaz[cls_name], rel_tol=0.0, abs_tol=1e-12):
+                raise ValueError(
+                    f"Mandatory Freeze Gate failed: `T_haz_k.{cls_name}` mismatch "
+                    f"(freeze={freeze_thaz[cls_name]}, report={cal_thaz[cls_name]})."
+                )
+
+    # Validate calibration_manifest.json parity when present
+    if raw_cal_manifest.exists():
+        with raw_cal_manifest.open("r", encoding="utf-8") as handle:
+            cal_manifest = json.load(handle)
+        if cal_manifest.get("manifest_id") != record.get("calibration_manifest_id"):
+            raise ValueError(
+                "Mandatory Freeze Gate failed: `calibration_manifest_id` mismatch with calibration manifest."
+            )
+        manifest_seeds = [int(sc["scenario_seed"]) for sc in cal_manifest.get("scenarios", [])]
+        record_seeds = [int(s) for s in (record.get("calibration_seeds") or [])]
+        if manifest_seeds != record_seeds:
+            raise ValueError(
+                "Mandatory Freeze Gate failed: `calibration_seeds` do not match calibration manifest scenarios."
+            )
+
+    # Validate non-calibrated T_haz_k parity with environment.yaml when present
+    env_cfg_path = (
+        Path(environment_config_path)
+        if environment_config_path is not None
+        else base_root / "configs" / "environment.yaml"
+    )
+    if env_cfg_path.exists():
+        with env_cfg_path.open("r", encoding="utf-8") as handle:
+            env_yaml = yaml.safe_load(handle) or {}
+        if "T_haz_k" in env_yaml and isinstance(env_yaml["T_haz_k"], dict):
+            yaml_thaz = _validate_class_float_map(env_yaml["T_haz_k"], "environment.yaml.T_haz_k")
+            for cls_name in _REQUIRED_PRIORITY_CLASSES:
+                if not math.isclose(freeze_thaz[cls_name], yaml_thaz[cls_name], rel_tol=0.0, abs_tol=1e-12):
+                    raise ValueError(
+                        f"Mandatory Freeze Gate failed: `T_haz_k.{cls_name}` mismatch with `{env_cfg_path}`."
+                    )
+
+    return record
+
+
 def ensure_freeze_gate(
     freeze_record_path: str | Path = "results/freeze_record.json",
     allow_unfrozen: bool = False,
+    *,
+    is_smoke_test: bool = False,
+    calibration_report_path: str | Path | None = None,
+    calibration_manifest_path: str | Path | None = None,
+    environment_config_path: str | Path | None = None,
+    repo_root: str | Path | None = None,
+    verify_git_commit: bool = True,
 ) -> dict[str, Any] | None:
     """Enforce the Phase 3 Mandatory Freeze Gate before RL training.
 
-    Returns the parsed freeze record when present, or `None` when `allow_unfrozen=True`
-    for smoke tests and mock-environment unit tests.
+    Validates `freeze_certified = true`, commit SHA, seed isolation, calibrated
+    parameters (`p0_k`, `T_haz_k`, `E_S_rounded`), calibration report/manifest parity,
+    and SHA-256 hashes. `allow_unfrozen=True` is restricted to smoke tests only.
     """
+    if allow_unfrozen and not is_smoke_test:
+        raise ValueError(
+            "Mandatory Freeze Gate blocked training: `--allow-unfrozen` / `allow_unfrozen=True` "
+            "is restricted to smoke tests only and cannot be used for full-scale training."
+        )
+
     path = Path(freeze_record_path)
     if path.exists():
         with path.open("r", encoding="utf-8") as handle:
-            return json.load(handle)
+            record = json.load(handle)
+        if allow_unfrozen and is_smoke_test and record.get("freeze_certified") is not True:
+            return None
+        resolved_root = Path(repo_root) if repo_root is not None else None
+        return _validate_freeze_record_contents(
+            record,
+            freeze_path=path,
+            repo_root=resolved_root,
+            calibration_report_path=calibration_report_path,
+            calibration_manifest_path=calibration_manifest_path,
+            environment_config_path=environment_config_path,
+            verify_git_commit=verify_git_commit,
+        )
 
-    if allow_unfrozen:
+    if allow_unfrozen and is_smoke_test:
         return None
 
     raise FileNotFoundError(
         f"Mandatory Freeze Gate blocked training: `{path}` not found. "
         "Wait for Member 1 & Member 2 to commit `results/freeze_record.json`, "
-        "or pass `allow_unfrozen=True` / `--allow-unfrozen` for mock smoke tests."
+        "or pass `allow_unfrozen=True` with smoke-test mode for mock smoke tests."
     )
 
 
