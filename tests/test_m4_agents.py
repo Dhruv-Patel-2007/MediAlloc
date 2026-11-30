@@ -1846,3 +1846,50 @@ def test_hardened_freeze_gate_validation_and_smoke_restriction(tmp_path: Path) -
         )
         is None
     )
+
+    # 10. Regression coverage for absolute Windows paths and repo_root-relative paths
+    from pathlib import PureWindowsPath
+    from medialloc.training._common import _normalize_repo_relpath, _resolve_repo_path
+
+    win_abs_backslash = r"C:\Users\tester\AppData\Local\Temp\cal_manifest.json"
+    win_abs_slash = "C:/Users/tester/AppData/Local/Temp/cal_manifest.json"
+    norm_bs = _normalize_repo_relpath(win_abs_backslash)
+    norm_sl = _normalize_repo_relpath(win_abs_slash)
+    assert PureWindowsPath(str(norm_bs)).is_absolute()
+    assert PureWindowsPath(str(norm_sl)).is_absolute()
+
+    isolated_repo = tmp_path / "isolated_repo"
+    (isolated_repo / "src" / "medialloc" / "agents").mkdir(parents=True, exist_ok=True)
+    rel_src_file = isolated_repo / "src" / "medialloc" / "agents" / "dqn.py"
+    rel_src_file.write_bytes(b"exact-bytes-check\n")
+    rel_src_hash = hashlib.sha256(b"exact-bytes-check\n").hexdigest()
+
+    assert _resolve_repo_path(win_abs_backslash, isolated_repo) == Path(win_abs_backslash)
+    assert _resolve_repo_path(r"src\medialloc\agents\dqn.py", isolated_repo) == rel_src_file
+
+    abs_artifacts_dir = tmp_path / "external_abs_artifacts"
+    abs_artifacts_dir.mkdir(parents=True, exist_ok=True)
+    abs_manifest = abs_artifacts_dir / "calibration_manifest.json"
+    abs_report = abs_artifacts_dir / "calibration_report.json"
+    abs_manifest.write_text(Path(base_payload["calibration_manifest_path"]).read_text(encoding="utf-8"), encoding="utf-8")
+    abs_report.write_text(cal_report_file.read_text(encoding="utf-8"), encoding="utf-8")
+
+    mixed_payload = json.loads(json.dumps(base_payload))
+    mixed_payload["calibration_manifest_path"] = str(abs_manifest)
+    mixed_payload["calibration_report_path"] = str(abs_report)
+    mixed_payload["source_hashes"] = {r"src\medialloc\agents\dqn.py": rel_src_hash}
+    mixed_payload["artifact_hashes"] = {
+        "calibration_manifest_sha256": hashlib.sha256(abs_manifest.read_bytes()).hexdigest(),
+        "calibration_report_sha256": hashlib.sha256(abs_report.read_bytes()).hexdigest(),
+    }
+    mixed_freeze = tmp_path / "mixed_paths_freeze.json"
+    mixed_freeze.write_text(json.dumps(mixed_payload), encoding="utf-8")
+
+    # Resolving without path overrides uses absolute JSON paths directly and relative source against repo_root
+    verified_mixed = ensure_freeze_gate(
+        mixed_freeze,
+        allow_unfrozen=False,
+        repo_root=isolated_repo,
+        verify_git_commit=False,
+    )
+    assert verified_mixed is not None and verified_mixed["freeze_certified"] is True

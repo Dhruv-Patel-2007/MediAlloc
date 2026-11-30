@@ -10,7 +10,7 @@ import math
 import re
 import subprocess
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Callable, Iterable
 
 import gymnasium as gym
@@ -247,8 +247,22 @@ def _verify_file_sha256(path: Path, expected_hash: str, label: str) -> None:
 
 
 def _normalize_repo_relpath(raw_path: str) -> Path:
-    """Normalize a repo-relative path string (handles Windows or POSIX separators)."""
-    return Path(*raw_path.replace("\\", "/").split("/"))
+    """Normalize a freeze-record path string (preserves absolute paths; converts relative separators)."""
+    if PureWindowsPath(raw_path).is_absolute() or PurePosixPath(raw_path).is_absolute():
+        return Path(raw_path)
+    parts = [part for part in raw_path.replace("\\", "/").split("/") if part]
+    return Path(*parts) if parts else Path(".")
+
+
+def _resolve_repo_path(raw_path: str | Path, repo_root: Path) -> Path:
+    """Use absolute paths directly; resolve relative paths against `repo_root`."""
+    raw_str = str(raw_path)
+    if PureWindowsPath(raw_str).is_absolute() or PurePosixPath(raw_str).is_absolute():
+        return Path(raw_path)
+    if isinstance(raw_path, Path):
+        return raw_path if raw_path.is_absolute() else repo_root / raw_path
+    normalized = _normalize_repo_relpath(raw_path)
+    return normalized if normalized.is_absolute() else repo_root / normalized
 
 
 def _validate_class_float_map(
@@ -361,7 +375,7 @@ def _validate_freeze_record_contents(
             raise ValueError(
                 f"Mandatory Freeze Gate failed: invalid SHA-256 hex for source `{rel_path_str}`."
             )
-        candidate = base_root / _normalize_repo_relpath(rel_path_str)
+        candidate = _resolve_repo_path(rel_path_str, base_root)
         if not candidate.exists():
             raise FileNotFoundError(
                 f"Mandatory Freeze Gate failed: required source file `{rel_path_str}` (`{candidate}`) not found."
@@ -378,24 +392,25 @@ def _validate_freeze_record_contents(
                 f"Mandatory Freeze Gate failed: invalid SHA-256 hex for artifact `{key}`."
             )
 
-    raw_cal_report = (
-        Path(calibration_report_path)
+    raw_cal_report = _resolve_repo_path(
+        calibration_report_path
         if calibration_report_path is not None
-        else base_root / _normalize_repo_relpath(str(record.get("calibration_report_path", "results/calibration_report.json")))
+        else str(record.get("calibration_report_path", "results/calibration_report.json")),
+        base_root,
     )
-    raw_cal_manifest = (
-        Path(calibration_manifest_path)
+    raw_cal_manifest = _resolve_repo_path(
+        calibration_manifest_path
         if calibration_manifest_path is not None
-        else base_root / _normalize_repo_relpath(str(record.get("calibration_manifest_path", "data/scenario_manifests/calibration_manifest.json")))
+        else str(record.get("calibration_manifest_path", "data/scenario_manifests/calibration_manifest.json")),
+        base_root,
     )
-    env_cfg_path = (
-        Path(environment_config_path)
-        if environment_config_path is not None
-        else base_root / "configs" / "environment.yaml"
+    env_cfg_path = _resolve_repo_path(
+        environment_config_path if environment_config_path is not None else "configs/environment.yaml",
+        base_root,
     )
 
     artifact_paths: dict[str, Path] = {
-        key: base_root / _normalize_repo_relpath(rel_p)
+        key: _resolve_repo_path(rel_p, base_root)
         for key, rel_p in _ARTIFACT_HASH_PATH_MAP.items()
     }
     artifact_paths["environment_config_sha256"] = env_cfg_path
