@@ -101,7 +101,8 @@ def _find_checkpoint_path(
 ) -> Path:
     """
     Resolve checkpoint path for an RL policy.
-    Checks explicit path first, then searches within checkpoints_dir.
+    Checks explicit path first, then searches within checkpoints_dir and models dir.
+    Supports auto-discovery of *.meta.json, metadata.json, *.pt, *.zip, *.npz.
     Raises FileNotFoundError if no checkpoint file exists.
     """
     if explicit_path:
@@ -112,40 +113,74 @@ def _find_checkpoint_path(
             f"Explicit checkpoint for RL policy '{policy_name}' not found at: {p}"
         )
 
-    base_dir = Path(checkpoints_dir) if checkpoints_dir else Path("checkpoints")
+    search_dirs: list[Path] = []
+    if checkpoints_dir:
+        search_dirs.append(Path(checkpoints_dir))
+    else:
+        search_dirs.extend([Path("models"), Path("checkpoints")])
+
     candidates: list[Path] = []
 
-    if policy_name == "q_learning":
-        candidates = [
-            base_dir / "q_learning" / "metadata.json",
-            base_dir / "q_learning" / "checkpoint.npz",
-            base_dir / "q_learning.npz",
-            base_dir / "q_learning_checkpoint.npz",
-            base_dir / "q_learning" / "q_table.npz",
-        ]
-    elif policy_name == "dqn":
-        candidates = [
-            base_dir / "dqn" / "metadata.json",
-            base_dir / "dqn" / "model.pt",
-            base_dir / "dqn" / "checkpoint.pt",
-            base_dir / "dqn.pt",
-            base_dir / "dqn_checkpoint.pt",
-        ]
-    elif policy_name == "ppo":
-        candidates = [
-            base_dir / "ppo" / "metadata.json",
-            base_dir / "ppo" / "model.zip",
-            base_dir / "ppo" / "checkpoint.zip",
-            base_dir / "ppo.zip",
-            base_dir / "ppo_checkpoint.zip",
-        ]
+    # 1. Search for companion metadata JSON or model weights in policy subdirectories
+    for b_dir in search_dirs:
+        p_dir = b_dir / policy_name
+        if p_dir.is_dir():
+            # Check for *.meta.json files (e.g. expA_R1_seed42.meta.json)
+            candidates.extend(sorted(p_dir.glob("*.meta.json")))
+            # Check for metadata.json or *_metadata.json
+            if (p_dir / "metadata.json").exists():
+                candidates.append(p_dir / "metadata.json")
+            candidates.extend(sorted(p_dir.glob("*_metadata.json")))
 
+            # Check for model weights
+            if policy_name == "q_learning":
+                candidates.extend(sorted(p_dir.glob("*.npz")))
+            elif policy_name == "dqn":
+                candidates.extend(sorted(p_dir.glob("*.pt")))
+            elif policy_name == "ppo":
+                candidates.extend(sorted(p_dir.glob("*.zip")))
+
+    # 2. Add static fallback candidate paths
+    for b_dir in search_dirs:
+        if policy_name == "q_learning":
+            candidates.extend([
+                b_dir / "q_learning" / "metadata.json",
+                b_dir / "q_learning" / "checkpoint.npz",
+                b_dir / "q_learning.npz",
+                b_dir / "q_learning_checkpoint.npz",
+                b_dir / "q_learning" / "q_table.npz",
+            ])
+        elif policy_name == "dqn":
+            candidates.extend([
+                b_dir / "dqn" / "metadata.json",
+                b_dir / "dqn" / "model.pt",
+                b_dir / "dqn" / "checkpoint.pt",
+                b_dir / "dqn.pt",
+                b_dir / "dqn_checkpoint.pt",
+            ])
+        elif policy_name == "ppo":
+            candidates.extend([
+                b_dir / "ppo" / "metadata.json",
+                b_dir / "ppo" / "model.zip",
+                b_dir / "ppo" / "checkpoint.zip",
+                b_dir / "ppo.zip",
+                b_dir / "ppo_checkpoint.zip",
+            ])
+
+    # De-duplicate while preserving order
+    seen: set[Path] = set()
+    unique_candidates: list[Path] = []
     for c in candidates:
+        if c not in seen:
+            seen.add(c)
+            unique_candidates.append(c)
+
+    for c in unique_candidates:
         if c.exists():
             return c
 
     raise FileNotFoundError(
-        f"Checkpoint for RL policy '{policy_name}' not found. Searched candidates: {[str(c) for c in candidates]}. "
+        f"Checkpoint for RL policy '{policy_name}' not found. Searched candidates: {[str(c) for c in unique_candidates[:10]]}. "
         f"A real trained checkpoint is strictly required for live evaluation; synthetic or fallback values are prohibited."
     )
 
@@ -247,6 +282,19 @@ def resolve_policy_action_fn(
             meta["training_run_seed"] = getattr(meta_obj, "training_run_seed", None)
             meta["algorithm"] = "q_learning"
         else:
+            # Check for companion metadata JSON
+            for candidate_meta in (
+                ckpt.with_name(f"{ckpt.stem}.meta.json"),
+                ckpt.with_name(f"{ckpt.stem}_metadata.json"),
+                ckpt.with_name("metadata.json"),
+            ):
+                if candidate_meta.exists():
+                    try:
+                        meta_obj = load_metadata(candidate_meta)
+                        meta["training_run_seed"] = getattr(meta_obj, "training_run_seed", None)
+                        break
+                    except Exception:
+                        pass
             agent = QLearningAgent.load(ckpt)
             meta["algorithm"] = "q_learning"
 
@@ -265,7 +313,19 @@ def resolve_policy_action_fn(
         except ImportError as e:
             raise ImportError(f"Cannot import DQN modules: {e}") from e
 
-        agent, meta_obj = load_checkpoint(ckpt, device=device)
+        # If pointing to .pt, check if companion .meta.json exists
+        load_target = ckpt
+        if ckpt.suffix in (".pt", ".pth"):
+            for candidate_meta in (
+                ckpt.with_name(f"{ckpt.stem}.meta.json"),
+                ckpt.with_name(f"{ckpt.stem}_metadata.json"),
+                ckpt.with_name("metadata.json"),
+            ):
+                if candidate_meta.exists():
+                    load_target = candidate_meta
+                    break
+
+        agent, meta_obj = load_checkpoint(load_target, device=device)
         if not isinstance(agent, DQNAgent):
             raise TypeError(f"Loaded checkpoint is not DQNAgent: {type(agent).__name__}")
 
@@ -287,7 +347,19 @@ def resolve_policy_action_fn(
         except ImportError as e:
             raise ImportError(f"Cannot import MaskablePPO modules: {e}") from e
 
-        agent, meta_obj = load_checkpoint(ckpt, device=device)
+        # If pointing to .zip, check if companion .meta.json exists
+        load_target = ckpt
+        if ckpt.suffix == ".zip":
+            for candidate_meta in (
+                ckpt.with_name(f"{ckpt.stem}.meta.json"),
+                ckpt.with_name(f"{ckpt.stem}_metadata.json"),
+                ckpt.with_name("metadata.json"),
+            ):
+                if candidate_meta.exists():
+                    load_target = candidate_meta
+                    break
+
+        agent, meta_obj = load_checkpoint(load_target, device=device)
         if not isinstance(agent, MaskablePPOAgent):
             raise TypeError(f"Loaded checkpoint is not MaskablePPOAgent: {type(agent).__name__}")
 
