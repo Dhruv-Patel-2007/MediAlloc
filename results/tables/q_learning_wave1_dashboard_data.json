@@ -1,0 +1,115 @@
+{
+  "schema_version": "1.0",
+  "wave": 1,
+  "experiment": "A",
+  "reward_id": "R1",
+  "algorithm": "q_learning",
+  "evaluation_scope": "validation_manifest_only_not_heldout_test",
+  "validation_manifest_id": "validation_manifest_v1",
+  "validation_num_scenarios": 75,
+  "provenance": {
+    "certified_code_commit": "867cb9eca71ae00c8dcb1df93cac6b1f60a10de8",
+    "integration_artifact_commit": "c1cb3486fa845cccc9707ed42f81698355876e9a",
+    "freeze_record_path": "results/freeze_record_v3_3_2_resealed.json",
+    "freeze_certified": true,
+    "E_S_rounded": 41.301977,
+    "hyperparameters": {
+      "alpha": 0.1,
+      "gamma": 0.99,
+      "epsilon_start": 1.0,
+      "epsilon_min": 0.05,
+      "epsilon_decay": 0.995,
+      "fallback_visit_threshold": 5
+    }
+  },
+  "summary": {
+    "completed_runs": 3,
+    "planned_runs": 3,
+    "total_episodes": 4500,
+    "feasible_selected_checkpoints": 0,
+    "best_q_learning_pooled_war": 0.1831,
+    "best_q_learning_seed": 7,
+    "underperformed_fixed_priority_on_war_and_overall_sla": true
+  },
+  "fixed_priority_validation_baseline": {
+    "pooled_war": 0.1058,
+    "overall_sla_pct": 54.35,
+    "sla_by_class_pct": {
+      "critical": 63.18,
+      "urgent": 65.38,
+      "standard": 44.16
+    },
+    "pooled_bed_utilization_pct": 82.46
+  },
+  "runs": [
+    {
+      "seed": 42,
+      "experiment": "A",
+      "reward_id": "R1",
+      "algorithm": "q_learning",
+      "episodes": 1500,
+      "environment_steps": 599314,
+      "unique_states_visited": 1257,
+      "final_epsilon": 0.05,
+      "training_complete": true,
+      "selection_status": "no_feasible_checkpoint",
+      "best_checkpoint_path": null,
+      "final_checkpoint_path": "models/q_learning/expA_R1_seed42.npz",
+      "final_eval_episode": 1500,
+      "pooled_war": 0.2119,
+      "overall_sla_pct": 46.82,
+      "sla_by_class_pct": {
+        "critical": 43.79,
+        "urgent": 47.81,
+        "standard": 47.46
+      },
+      "fallback_rate": 0.0024
+    },
+    {
+      "seed": 123,
+      "experiment": "A",
+      "reward_id": "R1",
+      "algorithm": "q_learning",
+      "episodes": 1500,
+      "environment_steps": 599284,
+      "unique_states_visited": 1285,
+      "final_epsilon": 0.05,
+      "training_complete": true,
+      "selection_status": "no_feasible_checkpoint",
+      "best_checkpoint_path": null,
+      "final_checkpoint_path": "models/q_learning/expA_R1_seed123.npz",
+      "final_eval_episode": 1500,
+      "pooled_war": 0.2236,
+      "overall_sla_pct": 42.21,
+      "sla_by_class_pct": {
+        "critical": 37.26,
+        "urgent": 46.71,
+        "standard": 41.53
+      },
+      "fallback_rate": 0.0019
+    },
+    {
+      "seed": 7,
+      "experiment": "A",
+      "reward_id": "R1",
+      "algorithm": "q_learning",
+      "episodes": 1500,
+      "environment_steps": 598830,
+      "unique_states_visited": 1269,
+      "final_epsilon": 0.05,
+      "training_complete": true,
+      "selection_status": "no_feasible_checkpoint",
+      "best_checkpoint_path": null,
+      "final_checkpoint_path": "models/q_learning/expA_R1_seed7.npz",
+      "final_eval_episode": 1500,
+      "pooled_war": 0.1831,
+      "overall_sla_pct": 43.4,
+      "sla_by_class_pct": {
+        "critical": 38.88,
+        "urgent": 50.59,
+        "standard": 40.93
+      },
+      "fallback_rate": 0.0018
+    }
+  ]
+}

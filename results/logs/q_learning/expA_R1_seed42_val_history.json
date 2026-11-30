@@ -1,0 +1,506 @@
+{
+  "selection_status": "no_feasible_checkpoint",
+  "fixed_priority_validation": {
+    "num_scenarios": 75,
+    "mean_return": -43.507999999999996,
+    "std_return": 60.53873946490791,
+    "mean_ms_per_step": 0.037152345808895676,
+    "cohort_metrics_available": true,
+    "bed_utilization_available": true,
+    "pooled_bed_utilization_pct": 82.4595,
+    "total_occupied_bed_hours": 207798,
+    "total_available_bed_hours": 252000,
+    "mean_war": 0.105835,
+    "pooled_war": 0.105835,
+    "pooled_sla_adherence_pct": {
+      "critical": 63.1772,
+      "urgent": 65.3774,
+      "standard": 44.1583,
+      "overall": 54.3474
+    },
+    "pooled_adverse_rates_pct": {
+      "overall": 8.4668,
+      "critical": 1.8332,
+      "urgent": 4.6411,
+      "standard": 13.3896
+    },
+    "pooled_wait_times_hours": {
+      "overall": {
+        "mean": 19.9695,
+        "p95": 107.0,
+        "n_completed": 5020
+      },
+      "critical": {
+        "mean": 3.096,
+        "p95": 13.0,
+        "n_completed": 1083
+      },
+      "urgent": {
+        "mean": 7.8965,
+        "p95": 35.85,
+        "n_completed": 1584
+      },
+      "standard": {
+        "mean": 35.8632,
+        "p95": 139.0,
+        "n_completed": 2353
+      },
+      "n_right_censored": 413,
+      "right_censored_by_class": {
+        "critical": 8,
+        "urgent": 32,
+        "standard": 373
+      }
+    },
+    "cohort_counts": {
+      "arrivals_by_class": {
+        "critical": 1091,
+        "urgent": 1616,
+        "standard": 2726
+      },
+      "adverse_by_class": {
+        "critical": 20,
+        "urgent": 75,
+        "standard": 365
+      },
+      "adherent_by_class": {
+        "critical": 688,
+        "urgent": 1048,
+        "standard": 1183
+      },
+      "breached_by_class": {
+        "critical": 401,
+        "urgent": 555,
+        "standard": 1496
+      },
+      "censored_by_class": {
+        "critical": 2,
+        "urgent": 13,
+        "standard": 47
+      }
+    },
+    "n_measured_arrivals": 5433
+  },
+  "evaluations": [
+    {
+      "episode": 100,
+      "mean_return": -62.379466666666666,
+      "cohort_metrics_available": true,
+      "inference_steps": 29888,
+      "fallback_count": 796,
+      "fallback_rate": 0.026632762312633833,
+      "eval_unique_states_visited": 607,
+      "pooled_war": 0.190687,
+      "candidate_sla": {
+        "critical": 62.8099,
+        "urgent": 35.2387,
+        "standard": 39.8727,
+        "overall": 43.1614
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": true,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 200,
+      "mean_return": -65.28426666666667,
+      "cohort_metrics_available": true,
+      "inference_steps": 29649,
+      "fallback_count": 381,
+      "fallback_rate": 0.012850349084286148,
+      "eval_unique_states_visited": 659,
+      "pooled_war": 0.194184,
+      "candidate_sla": {
+        "critical": 50.966,
+        "urgent": 43.2246,
+        "standard": 36.1662,
+        "overall": 41.2743
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": false
+      }
+    },
+    {
+      "episode": 300,
+      "mean_return": -68.04066666666664,
+      "cohort_metrics_available": true,
+      "inference_steps": 29610,
+      "fallback_count": 282,
+      "fallback_rate": 0.009523809523809525,
+      "eval_unique_states_visited": 721,
+      "pooled_war": 0.205595,
+      "candidate_sla": {
+        "critical": 48.6213,
+        "urgent": 46.6458,
+        "standard": 39.8131,
+        "overall": 43.6357
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 400,
+      "mean_return": -71.4593333333333,
+      "cohort_metrics_available": true,
+      "inference_steps": 29712,
+      "fallback_count": 455,
+      "fallback_rate": 0.015313677975228864,
+      "eval_unique_states_visited": 783,
+      "pooled_war": 0.225658,
+      "candidate_sla": {
+        "critical": 59.8346,
+        "urgent": 28.6792,
+        "standard": 43.5417,
+        "overall": 42.4378
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": true,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 500,
+      "mean_return": -70.86253333333335,
+      "cohort_metrics_available": true,
+      "inference_steps": 29848,
+      "fallback_count": 285,
+      "fallback_rate": 0.009548378450817475,
+      "eval_unique_states_visited": 834,
+      "pooled_war": 0.237438,
+      "candidate_sla": {
+        "critical": 47.0156,
+        "urgent": 43.609,
+        "standard": 48.7677,
+        "overall": 46.8767
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 600,
+      "mean_return": -61.87439999999997,
+      "cohort_metrics_available": true,
+      "inference_steps": 29752,
+      "fallback_count": 197,
+      "fallback_rate": 0.006621403603119118,
+      "eval_unique_states_visited": 790,
+      "pooled_war": 0.182404,
+      "candidate_sla": {
+        "critical": 43.8017,
+        "urgent": 49.1228,
+        "standard": 41.7199,
+        "overall": 44.353
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 700,
+      "mean_return": -71.1352,
+      "cohort_metrics_available": true,
+      "inference_steps": 29567,
+      "fallback_count": 98,
+      "fallback_rate": 0.003314506037135996,
+      "eval_unique_states_visited": 722,
+      "pooled_war": 0.209093,
+      "candidate_sla": {
+        "critical": 41.2144,
+        "urgent": 38.6449,
+        "standard": 40.3825,
+        "overall": 40.0337
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 800,
+      "mean_return": -57.064399999999985,
+      "cohort_metrics_available": true,
+      "inference_steps": 29994,
+      "fallback_count": 87,
+      "fallback_rate": 0.0029005801160232048,
+      "eval_unique_states_visited": 775,
+      "pooled_war": 0.182956,
+      "candidate_sla": {
+        "critical": 40.9007,
+        "urgent": 56.3398,
+        "standard": 46.6791,
+        "overall": 48.3889
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 900,
+      "mean_return": -59.554533333333325,
+      "cohort_metrics_available": true,
+      "inference_steps": 29838,
+      "fallback_count": 65,
+      "fallback_rate": 0.002178430189690998,
+      "eval_unique_states_visited": 770,
+      "pooled_war": 0.17044,
+      "candidate_sla": {
+        "critical": 41.4903,
+        "urgent": 44.9812,
+        "standard": 45.2203,
+        "overall": 44.3926
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 1000,
+      "mean_return": -64.85706666666665,
+      "cohort_metrics_available": true,
+      "inference_steps": 29774,
+      "fallback_count": 71,
+      "fallback_rate": 0.0023846308860079263,
+      "eval_unique_states_visited": 789,
+      "pooled_war": 0.196392,
+      "candidate_sla": {
+        "critical": 35.8786,
+        "urgent": 49.0319,
+        "standard": 43.9716,
+        "overall": 43.842
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 1100,
+      "mean_return": -65.24706666666667,
+      "cohort_metrics_available": true,
+      "inference_steps": 29725,
+      "fallback_count": 59,
+      "fallback_rate": 0.001984861227922624,
+      "eval_unique_states_visited": 802,
+      "pooled_war": 0.196208,
+      "candidate_sla": {
+        "critical": 48.3456,
+        "urgent": 44.8341,
+        "standard": 42.2904,
+        "overall": 44.2785
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 1200,
+      "mean_return": -61.397733333333335,
+      "cohort_metrics_available": true,
+      "inference_steps": 29842,
+      "fallback_count": 63,
+      "fallback_rate": 0.002111118557737417,
+      "eval_unique_states_visited": 793,
+      "pooled_war": 0.189582,
+      "candidate_sla": {
+        "critical": 39.2463,
+        "urgent": 60.0125,
+        "standard": 43.4831,
+        "overall": 47.5541
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 1300,
+      "mean_return": -69.74079999999998,
+      "cohort_metrics_available": true,
+      "inference_steps": 29617,
+      "fallback_count": 75,
+      "fallback_rate": 0.0025323294054090555,
+      "eval_unique_states_visited": 782,
+      "pooled_war": 0.209829,
+      "candidate_sla": {
+        "critical": 45.2294,
+        "urgent": 38.0503,
+        "standard": 39.6403,
+        "overall": 40.3066
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 1400,
+      "mean_return": -59.95986666666665,
+      "cohort_metrics_available": true,
+      "inference_steps": 29730,
+      "fallback_count": 45,
+      "fallback_rate": 0.0015136226034308778,
+      "eval_unique_states_visited": 773,
+      "pooled_war": 0.164918,
+      "candidate_sla": {
+        "critical": 51.7463,
+        "urgent": 41.1654,
+        "standard": 44.6769,
+        "overall": 45.0662
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    },
+    {
+      "episode": 1500,
+      "mean_return": -66.28893333333335,
+      "cohort_metrics_available": true,
+      "inference_steps": 29824,
+      "fallback_count": 72,
+      "fallback_rate": 0.0024141630901287556,
+      "eval_unique_states_visited": 851,
+      "pooled_war": 0.211853,
+      "candidate_sla": {
+        "critical": 43.7902,
+        "urgent": 47.807,
+        "standard": 47.4646,
+        "overall": 46.822
+      },
+      "fp_sla": {
+        "critical": 63.1772,
+        "urgent": 65.3774,
+        "standard": 44.1583,
+        "overall": 54.3474
+      },
+      "is_feasible": false,
+      "per_class_pass": {
+        "critical": false,
+        "urgent": false,
+        "standard": true
+      }
+    }
+  ]
+}
