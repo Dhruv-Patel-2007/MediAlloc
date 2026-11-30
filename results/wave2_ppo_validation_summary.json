@@ -1,0 +1,464 @@
+{
+  "wave": 2,
+  "algorithm": "ppo",
+  "experiment": "A",
+  "seeds": [
+    42,
+    123,
+    7
+  ],
+  "timesteps_per_run": 600064,
+  "frozen_code_commit": "867cb9eca71ae00c8dcb1df93cac6b1f60a10de8",
+  "freeze_record_path": "results/freeze_record_v3_3_2_resealed.json",
+  "held_out_test_evaluated": false,
+  "reward_aggregates": {
+    "R2": {
+      "num_runs": 3,
+      "feasible_runs": 3,
+      "pooled_war_mean": 0.107675,
+      "pooled_war_std": 0.002893,
+      "validation_mean_return_mean": -24.470658,
+      "validation_mean_return_std": 0.398787,
+      "bed_utilization_pct_mean": 82.416,
+      "total_wall_clock_seconds": 5337.28
+    },
+    "R3": {
+      "num_runs": 3,
+      "feasible_runs": 3,
+      "pooled_war_mean": 0.153445,
+      "pooled_war_std": 0.081666,
+      "validation_mean_return_mean": -58.3084,
+      "validation_mean_return_std": 24.946062,
+      "bed_utilization_pct_mean": 78.3538,
+      "total_wall_clock_seconds": 5313.04
+    }
+  },
+  "runs": [
+    {
+      "algorithm": "ppo",
+      "experiment": "A",
+      "reward_id": "R2",
+      "seed": 42,
+      "run_stem": "expA_R2_seed42",
+      "episodes_completed": 1498,
+      "training_steps": 600064,
+      "wall_clock_seconds": 1790.11,
+      "selection_status": "selected_feasible_best",
+      "best_checkpoint_feasible": true,
+      "validation_num_scenarios": 75,
+      "validation_mean_return": -24.180266666666686,
+      "validation_std_return": 35.91419470212612,
+      "pooled_war": 0.1056506534143199,
+      "mean_war": 0.0811394193975651,
+      "pooled_sla": {
+        "critical": 0.6308539944903582,
+        "urgent": 0.6523096129837703,
+        "standard": 0.4419559537140724
+      },
+      "pooled_bed_utilization_pct": 82.45952380952382,
+      "cohort_counts": {
+        "measured_arrivals": 5433,
+        "adverse_by_class": {
+          "0": 19,
+          "1": 76,
+          "2": 365
+        },
+        "adherent_by_class": {
+          "0": 687,
+          "1": 1045,
+          "2": 1184
+        },
+        "breached_by_class": {
+          "0": 402,
+          "1": 557,
+          "2": 1495
+        },
+        "right_censored_by_class": {
+          "0": 2,
+          "1": 14,
+          "2": 47
+        }
+      },
+      "per_class_sla_pass": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      },
+      "fixed_priority_validation_ref": {
+        "mean_return": -24.210800000000017,
+        "pooled_war": 0.10583471378612185,
+        "pooled_sla": {
+          "critical": 0.6317722681359045,
+          "urgent": 0.6537741734248285,
+          "standard": 0.4415826801045166
+        },
+        "pooled_bed_utilization_pct": 82.45952380952382
+      },
+      "artifacts": {
+        "final_model_path": "models/ppo/R2/expA_R2_seed42.zip",
+        "final_model_sha256": "5687bfbeb59a12ec59b61e0ea7e77ea88d2ebfb552bf842b99165649ffe16eb5",
+        "final_metadata_path": "models/ppo/R2/expA_R2_seed42_metadata.json",
+        "best_model_path": "models/ppo/R2/expA_R2_seed42_best.zip",
+        "best_model_sha256": "3e2e099d66e328cfaad9041e7f127af5460c2640cae4834c0d5c510c905e6ed1",
+        "best_metadata_path": "models/ppo/R2/expA_R2_seed42_best_metadata.json",
+        "log_csv": "results/logs/ppo/R2/expA_R2_seed42_episodes.csv",
+        "seed_inventory_path": "results/logs/ppo/R2/expA_R2_seed42_seed_inventory.json"
+      }
+    },
+    {
+      "algorithm": "ppo",
+      "experiment": "A",
+      "reward_id": "R2",
+      "seed": 123,
+      "run_stem": "expA_R2_seed123",
+      "episodes_completed": 1499,
+      "training_steps": 600064,
+      "wall_clock_seconds": 1787.45,
+      "selection_status": "selected_feasible_best",
+      "best_checkpoint_feasible": true,
+      "validation_num_scenarios": 75,
+      "validation_mean_return": -24.30636000000002,
+      "validation_std_return": 35.913585316475086,
+      "pooled_war": 0.1063868949015277,
+      "mean_war": 0.08232148128721298,
+      "pooled_sla": {
+        "critical": 0.6317722681359045,
+        "urgent": 0.6347717323327079,
+        "standard": 0.44925373134328356
+      },
+      "pooled_bed_utilization_pct": 82.4015873015873,
+      "cohort_counts": {
+        "measured_arrivals": 5433,
+        "adverse_by_class": {
+          "0": 22,
+          "1": 77,
+          "2": 358
+        },
+        "adherent_by_class": {
+          "0": 688,
+          "1": 1015,
+          "2": 1204
+        },
+        "breached_by_class": {
+          "0": 401,
+          "1": 584,
+          "2": 1476
+        },
+        "right_censored_by_class": {
+          "0": 2,
+          "1": 17,
+          "2": 46
+        }
+      },
+      "per_class_sla_pass": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      },
+      "fixed_priority_validation_ref": {
+        "mean_return": -24.210800000000017,
+        "pooled_war": 0.10583471378612185,
+        "pooled_sla": {
+          "critical": 0.6317722681359045,
+          "urgent": 0.6537741734248285,
+          "standard": 0.4415826801045166
+        },
+        "pooled_bed_utilization_pct": 82.45952380952382
+      },
+      "artifacts": {
+        "final_model_path": "models/ppo/R2/expA_R2_seed123.zip",
+        "final_model_sha256": "24cc583c3732995e4634947d66ddee4177f6851448dcf7b54599a25a01a76e0d",
+        "final_metadata_path": "models/ppo/R2/expA_R2_seed123_metadata.json",
+        "best_model_path": "models/ppo/R2/expA_R2_seed123_best.zip",
+        "best_model_sha256": "3f42920213af2bf0b3b6cd575eb89fc509c3cb3732c6b27356c2d9930bb239d4",
+        "best_metadata_path": "models/ppo/R2/expA_R2_seed123_best_metadata.json",
+        "log_csv": "results/logs/ppo/R2/expA_R2_seed123_episodes.csv",
+        "seed_inventory_path": "results/logs/ppo/R2/expA_R2_seed123_seed_inventory.json"
+      }
+    },
+    {
+      "algorithm": "ppo",
+      "experiment": "A",
+      "reward_id": "R2",
+      "seed": 7,
+      "run_stem": "expA_R2_seed7",
+      "episodes_completed": 1501,
+      "training_steps": 600064,
+      "wall_clock_seconds": 1759.72,
+      "selection_status": "selected_feasible_best",
+      "best_checkpoint_feasible": true,
+      "validation_num_scenarios": 75,
+      "validation_mean_return": -24.925346666666677,
+      "validation_std_return": 35.99030144747084,
+      "pooled_war": 0.11098840419657648,
+      "mean_war": 0.08553445542682737,
+      "pooled_sla": {
+        "critical": 0.5974264705882353,
+        "urgent": 0.6724890829694323,
+        "standard": 0.44216417910447764
+      },
+      "pooled_bed_utilization_pct": 82.38690476190476,
+      "cohort_counts": {
+        "measured_arrivals": 5433,
+        "adverse_by_class": {
+          "0": 26,
+          "1": 70,
+          "2": 385
+        },
+        "adherent_by_class": {
+          "0": 650,
+          "1": 1078,
+          "2": 1185
+        },
+        "breached_by_class": {
+          "0": 438,
+          "1": 525,
+          "2": 1495
+        },
+        "right_censored_by_class": {
+          "0": 3,
+          "1": 13,
+          "2": 46
+        }
+      },
+      "per_class_sla_pass": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      },
+      "fixed_priority_validation_ref": {
+        "mean_return": -24.210800000000017,
+        "pooled_war": 0.10583471378612185,
+        "pooled_sla": {
+          "critical": 0.6317722681359045,
+          "urgent": 0.6537741734248285,
+          "standard": 0.4415826801045166
+        },
+        "pooled_bed_utilization_pct": 82.45952380952382
+      },
+      "artifacts": {
+        "final_model_path": "models/ppo/R2/expA_R2_seed7.zip",
+        "final_model_sha256": "eba9a9ba5f3eaac88abc5b92da961bafa2e6c1ca5b2002a19d70221b45b2583c",
+        "final_metadata_path": "models/ppo/R2/expA_R2_seed7_metadata.json",
+        "best_model_path": "models/ppo/R2/expA_R2_seed7_best.zip",
+        "best_model_sha256": "1c686afffe8ab904cf68a9d807145d964721934d1a0729790f07099776eb26ea",
+        "best_metadata_path": "models/ppo/R2/expA_R2_seed7_best_metadata.json",
+        "log_csv": "results/logs/ppo/R2/expA_R2_seed7_episodes.csv",
+        "seed_inventory_path": "results/logs/ppo/R2/expA_R2_seed7_seed_inventory.json"
+      }
+    },
+    {
+      "algorithm": "ppo",
+      "experiment": "A",
+      "reward_id": "R3",
+      "seed": 42,
+      "run_stem": "expA_R3_seed42",
+      "episodes_completed": 1497,
+      "training_steps": 600064,
+      "wall_clock_seconds": 1801.41,
+      "selection_status": "selected_feasible_best",
+      "best_checkpoint_feasible": true,
+      "validation_num_scenarios": 75,
+      "validation_mean_return": -43.86893333333334,
+      "validation_std_return": 60.82766369722105,
+      "pooled_war": 0.10620283452972575,
+      "mean_war": 0.08190031862905256,
+      "pooled_sla": {
+        "critical": 0.6326905417814509,
+        "urgent": 0.6556456643792888,
+        "standard": 0.4479283314669653
+      },
+      "pooled_bed_utilization_pct": 82.45,
+      "cohort_counts": {
+        "measured_arrivals": 5433,
+        "adverse_by_class": {
+          "0": 22,
+          "1": 74,
+          "2": 363
+        },
+        "adherent_by_class": {
+          "0": 689,
+          "1": 1051,
+          "2": 1200
+        },
+        "breached_by_class": {
+          "0": 400,
+          "1": 552,
+          "2": 1479
+        },
+        "right_censored_by_class": {
+          "0": 2,
+          "1": 13,
+          "2": 47
+        }
+      },
+      "per_class_sla_pass": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      },
+      "fixed_priority_validation_ref": {
+        "mean_return": -43.83520000000001,
+        "pooled_war": 0.10583471378612185,
+        "pooled_sla": {
+          "critical": 0.6317722681359045,
+          "urgent": 0.6537741734248285,
+          "standard": 0.4415826801045166
+        },
+        "pooled_bed_utilization_pct": 82.45952380952382
+      },
+      "artifacts": {
+        "final_model_path": "models/ppo/R3/expA_R3_seed42.zip",
+        "final_model_sha256": "fa5955436d576dad70d9a29bab826a8ea203379143a880219081c179c4edc8aa",
+        "final_metadata_path": "models/ppo/R3/expA_R3_seed42_metadata.json",
+        "best_model_path": "models/ppo/R3/expA_R3_seed42_best.zip",
+        "best_model_sha256": "4067b0427abd75109f9548322bf68f20c84f4fabdd9f91ce9d09a724c05f1dee",
+        "best_metadata_path": "models/ppo/R3/expA_R3_seed42_best_metadata.json",
+        "log_csv": "results/logs/ppo/R3/expA_R3_seed42_episodes.csv",
+        "seed_inventory_path": "results/logs/ppo/R3/expA_R3_seed42_seed_inventory.json"
+      }
+    },
+    {
+      "algorithm": "ppo",
+      "experiment": "A",
+      "reward_id": "R3",
+      "seed": 123,
+      "run_stem": "expA_R3_seed123",
+      "episodes_completed": 1497,
+      "training_steps": 600064,
+      "wall_clock_seconds": 1751.74,
+      "selection_status": "selected_feasible_best",
+      "best_checkpoint_feasible": true,
+      "validation_num_scenarios": 75,
+      "validation_mean_return": -43.94266666666667,
+      "validation_std_return": 60.94521910335179,
+      "pooled_war": 0.1063868949015277,
+      "mean_war": 0.08190454060769908,
+      "pooled_sla": {
+        "critical": 0.6271808999081726,
+        "urgent": 0.6537741734248285,
+        "standard": 0.4412094064949608
+      },
+      "pooled_bed_utilization_pct": 82.46587301587302,
+      "cohort_counts": {
+        "measured_arrivals": 5433,
+        "adverse_by_class": {
+          "0": 20,
+          "1": 76,
+          "2": 366
+        },
+        "adherent_by_class": {
+          "0": 683,
+          "1": 1048,
+          "2": 1182
+        },
+        "breached_by_class": {
+          "0": 406,
+          "1": 555,
+          "2": 1497
+        },
+        "right_censored_by_class": {
+          "0": 2,
+          "1": 13,
+          "2": 47
+        }
+      },
+      "per_class_sla_pass": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      },
+      "fixed_priority_validation_ref": {
+        "mean_return": -43.83520000000001,
+        "pooled_war": 0.10583471378612185,
+        "pooled_sla": {
+          "critical": 0.6317722681359045,
+          "urgent": 0.6537741734248285,
+          "standard": 0.4415826801045166
+        },
+        "pooled_bed_utilization_pct": 82.45952380952382
+      },
+      "artifacts": {
+        "final_model_path": "models/ppo/R3/expA_R3_seed123.zip",
+        "final_model_sha256": "99f6b83e0ed298fe8e6e4141ffeaeccaa5c7de06d85fa4fdeb028a80e6ce578a",
+        "final_metadata_path": "models/ppo/R3/expA_R3_seed123_metadata.json",
+        "best_model_path": "models/ppo/R3/expA_R3_seed123_best.zip",
+        "best_model_sha256": "5b7d7d322d314a7d03025458835392b1a2b3c8dbef8798d458cca947d0317ed8",
+        "best_metadata_path": "models/ppo/R3/expA_R3_seed123_best_metadata.json",
+        "log_csv": "results/logs/ppo/R3/expA_R3_seed123_episodes.csv",
+        "seed_inventory_path": "results/logs/ppo/R3/expA_R3_seed123_seed_inventory.json"
+      }
+    },
+    {
+      "algorithm": "ppo",
+      "experiment": "A",
+      "reward_id": "R3",
+      "seed": 7,
+      "run_stem": "expA_R3_seed7",
+      "episodes_completed": 1499,
+      "training_steps": 600064,
+      "wall_clock_seconds": 1759.89,
+      "selection_status": "selected_feasible_best",
+      "best_checkpoint_feasible": true,
+      "validation_num_scenarios": 75,
+      "validation_mean_return": -87.11359999999998,
+      "validation_std_return": 75.32495251269658,
+      "pooled_war": 0.2477452604454261,
+      "mean_war": 0.21314956436940993,
+      "pooled_sla": {
+        "critical": 0.7463235294117647,
+        "urgent": 0.6501877346683355,
+        "standard": 0.4185698240359416
+      },
+      "pooled_bed_utilization_pct": 70.14563492063492,
+      "cohort_counts": {
+        "measured_arrivals": 5433,
+        "adverse_by_class": {
+          "0": 18,
+          "1": 237,
+          "2": 818
+        },
+        "adherent_by_class": {
+          "0": 812,
+          "1": 1039,
+          "2": 1118
+        },
+        "breached_by_class": {
+          "0": 276,
+          "1": 559,
+          "2": 1553
+        },
+        "right_censored_by_class": {
+          "0": 3,
+          "1": 18,
+          "2": 55
+        }
+      },
+      "per_class_sla_pass": {
+        "critical": true,
+        "urgent": true,
+        "standard": true
+      },
+      "fixed_priority_validation_ref": {
+        "mean_return": -43.83520000000001,
+        "pooled_war": 0.10583471378612185,
+        "pooled_sla": {
+          "critical": 0.6317722681359045,
+          "urgent": 0.6537741734248285,
+          "standard": 0.4415826801045166
+        },
+        "pooled_bed_utilization_pct": 82.45952380952382
+      },
+      "artifacts": {
+        "final_model_path": "models/ppo/R3/expA_R3_seed7.zip",
+        "final_model_sha256": "58672ee9f7ba1a7870fd819bc05766f530ce53ff73f10de7cbb84b509b0285d9",
+        "final_metadata_path": "models/ppo/R3/expA_R3_seed7_metadata.json",
+        "best_model_path": "models/ppo/R3/expA_R3_seed7_best.zip",
+        "best_model_sha256": "7952cb406558ae19ae565106f101fa2654eaaf27645342ea8fd3098ff8904a19",
+        "best_metadata_path": "models/ppo/R3/expA_R3_seed7_best_metadata.json",
+        "log_csv": "results/logs/ppo/R3/expA_R3_seed7_episodes.csv",
+        "seed_inventory_path": "results/logs/ppo/R3/expA_R3_seed7_seed_inventory.json"
+      }
+    }
+  ]
+}
