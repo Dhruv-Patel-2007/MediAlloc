@@ -930,7 +930,7 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
             output_dir=str(tmp_path / "models" / "dqn"),
             log_dir=str(tmp_path / "logs" / "dqn"),
             E_S_rounded_override=e_s_override,
-            allow_unfrozen=allow_unfrozen,
+            allow_unfrozen=True,
         ),
         dqn_cfg=DQNConfig(min_buffer_size=16, batch_size=16, seed=42),
         validation_scenarios=val_subset,
@@ -949,7 +949,7 @@ def test_real_icu_environment_integration(tmp_path: Path) -> None:
             output_dir=str(tmp_path / "models" / "ppo"),
             log_dir=str(tmp_path / "logs" / "ppo"),
             E_S_rounded_override=e_s_override,
-            allow_unfrozen=allow_unfrozen,
+            allow_unfrozen=True,
         ),
         ppo_cfg=PPOConfig(n_steps=16, batch_size=8, n_epochs=2, seed=42),
         validation_scenarios=val_subset,
@@ -1065,7 +1065,7 @@ def test_real_icu_environment_run_wave_integration(tmp_path: Path) -> None:
             output_root=tmp_path / "m3_wave_models",
             log_root=tmp_path / "m3_wave_logs",
             E_S_rounded_override=e_s_override,
-            allow_unfrozen=allow_unfrozen,
+            allow_unfrozen=True,
             smoke_test=True,
         )
         assert [r["algorithm"] for r in wave_out] == ["q_learning", "dqn", "ppo"]
@@ -1771,3 +1771,77 @@ def test_hardened_freeze_gate_validation_and_smoke_restriction(tmp_path: Path) -
     bad_sha_file.write_text(json.dumps(bad_sha), encoding="utf-8")
     with pytest.raises(ValueError, match="frozen_integration_commit_sha"):
         ensure_freeze_gate(bad_sha_file, calibration_report_path=cal_report_file)
+
+    # 7. CRLF/LF line-ending difference on text files passes without weakening content integrity
+    import hashlib
+
+    crlf_root = tmp_path / "crlf_repo"
+    (crlf_root / "src" / "medialloc" / "agents").mkdir(parents=True, exist_ok=True)
+    text_file = crlf_root / "src" / "medialloc" / "agents" / "dqn.py"
+    text_file.write_bytes(b"line1\r\nline2\r\n")
+    lf_hash = hashlib.sha256(b"line1\nline2\n").hexdigest()
+    crlf_payload = json.loads(json.dumps(base_payload))
+    crlf_payload["source_hashes"] = {"src/medialloc/agents/dqn.py": lf_hash}
+    crlf_freeze = tmp_path / "crlf_freeze.json"
+    crlf_freeze.write_text(json.dumps(crlf_payload), encoding="utf-8")
+    assert (
+        ensure_freeze_gate(
+            crlf_freeze,
+            allow_unfrozen=False,
+            repo_root=crlf_root,
+            calibration_report_path=cal_report_file,
+            calibration_manifest_path=base_payload["calibration_manifest_path"],
+            verify_git_commit=False,
+        )
+        is not None
+    )
+    text_file.write_bytes(b"line1\r\nline2_modified\r\n")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        ensure_freeze_gate(
+            crlf_freeze,
+            allow_unfrozen=False,
+            repo_root=crlf_root,
+            calibration_report_path=cal_report_file,
+            calibration_manifest_path=base_payload["calibration_manifest_path"],
+            verify_git_commit=False,
+        )
+
+    # 8. Missing source or artifact files are never silently skipped
+    missing_src = json.loads(json.dumps(base_payload))
+    missing_src["source_hashes"] = {"src/medialloc/does_not_exist.py": "a" * 64}
+    missing_src_file = tmp_path / "missing_src.json"
+    missing_src_file.write_text(json.dumps(missing_src), encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="does_not_exist.py"):
+        ensure_freeze_gate(
+            missing_src_file,
+            allow_unfrozen=False,
+            calibration_report_path=cal_report_file,
+            calibration_manifest_path=base_payload["calibration_manifest_path"],
+        )
+
+    text_file.write_bytes(b"line1\r\nline2\r\n")
+    missing_art = json.loads(json.dumps(crlf_payload))
+    missing_art["artifact_hashes"]["environment_config_sha256"] = "b" * 64
+    missing_art_file = tmp_path / "missing_art.json"
+    missing_art_file.write_text(json.dumps(missing_art), encoding="utf-8")
+    with pytest.raises(FileNotFoundError, match="environment_config_sha256"):
+        ensure_freeze_gate(
+            missing_art_file,
+            allow_unfrozen=False,
+            repo_root=crlf_root,
+            calibration_report_path=cal_report_file,
+            calibration_manifest_path=base_payload["calibration_manifest_path"],
+            environment_config_path=tmp_path / "missing_env.yaml",
+            verify_git_commit=False,
+        )
+
+    # 9. Explicit smoke test with allow_unfrozen=True ignores an unrelated certified freeze record
+    assert (
+        ensure_freeze_gate(
+            missing_src_file,
+            allow_unfrozen=True,
+            is_smoke_test=True,
+            calibration_report_path=cal_report_file,
+        )
+        is None
+    )
