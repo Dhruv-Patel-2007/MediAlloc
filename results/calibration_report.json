@@ -1,0 +1,4712 @@
+{
+  "schema_version": "1.0",
+  "status": "passed",
+  "generated_at_utc": "2026-11-29T19:20:58.865733+00:00",
+  "calibration_manifest_id": "calibration_manifest_v1",
+  "calibration_manifest_path": "data\\scenario_manifests\\calibration_manifest.json",
+  "calibration_seeds": [
+    300001,
+    300002,
+    300003,
+    300004,
+    300005,
+    300006,
+    300007,
+    300008,
+    300009,
+    300010,
+    300011,
+    300012,
+    300013,
+    300014,
+    300015,
+    300016,
+    300017,
+    300018,
+    300019,
+    300020,
+    300021,
+    300022,
+    300023,
+    300024,
+    300025,
+    300026,
+    300027,
+    300028,
+    300029,
+    300030,
+    300031,
+    300032,
+    300033,
+    300034,
+    300035,
+    300036,
+    300037,
+    300038,
+    300039,
+    300040,
+    300041,
+    300042,
+    300043,
+    300044,
+    300045,
+    300046,
+    300047,
+    300048,
+    300049,
+    300050,
+    300051,
+    300052,
+    300053,
+    300054,
+    300055,
+    300056,
+    300057,
+    300058,
+    300059,
+    300060,
+    300061,
+    300062,
+    300063,
+    300064,
+    300065,
+    300066,
+    300067,
+    300068,
+    300069,
+    300070,
+    300071,
+    300072,
+    300073,
+    300074,
+    300075,
+    300076,
+    300077,
+    300078,
+    300079,
+    300080,
+    300081,
+    300082,
+    300083,
+    300084,
+    300085,
+    300086,
+    300087,
+    300088,
+    300089,
+    300090,
+    300091,
+    300092,
+    300093,
+    300094,
+    300095,
+    300096,
+    300097,
+    300098,
+    300099,
+    300100,
+    300101,
+    300102,
+    300103,
+    300104,
+    300105,
+    300106,
+    300107,
+    300108,
+    300109,
+    300110,
+    300111,
+    300112,
+    300113,
+    300114,
+    300115,
+    300116,
+    300117,
+    300118,
+    300119,
+    300120
+  ],
+  "estimator_seed_excluded": 340001,
+  "acceptance": {
+    "criterion": "pooled unweighted adverse-event rate (rho >= 1.0) in [5.0%, 15.0%]",
+    "min_rate": 0.05,
+    "max_rate": 0.15,
+    "observed_rate": 0.13428596787077304,
+    "observed_rate_pct": 13.428596787077304,
+    "passed": true
+  },
+  "parameters": {
+    "E_S_rounded": 41.301977,
+    "T_SLA_k": {
+      "critical": 2.0,
+      "urgent": 6.0,
+      "standard": 12.0
+    },
+    "T_haz_k": {
+      "critical": 12.0,
+      "urgent": 24.0,
+      "standard": 48.0
+    },
+    "initial_p0_k": {
+      "critical": 0.02,
+      "urgent": 0.01,
+      "standard": 0.005
+    },
+    "calibrated_p0_k": {
+      "critical": 0.007025648803589164,
+      "urgent": 0.003512824401794582,
+      "standard": 0.001756412200897291
+    },
+    "adjustment_applied": true,
+    "class_mix": {
+      "critical": 0.2,
+      "urgent": 0.3,
+      "standard": 0.5
+    },
+    "class_weights": {
+      "critical": 3,
+      "urgent": 2,
+      "standard": 1
+    },
+    "queue_norm_const": 10.0,
+    "burn_in_hours": 168,
+    "measured_hours": 336
+  },
+  "e_s_rounded_estimator": {
+    "n_samples": 1000000,
+    "estimator_seed": 340001,
+    "overall_mean_rounded_stay_hours": 41.301977,
+    "overall_sample_std_hours": 32.782568563007274,
+    "overall_standard_error_hours": 0.03278256856300727,
+    "class_counts": {
+      "critical": 199471,
+      "urgent": 300310,
+      "standard": 500219
+    },
+    "class_means_rounded_stay_hours": {
+      "critical": 72.4951446576194,
+      "urgent": 48.5561020279045,
+      "standard": 24.508095454191064
+    },
+    "class_sample_std_hours": {
+      "critical": 43.03822091648414,
+      "urgent": 28.875004336941505,
+      "standard": 14.409515170724724
+    },
+    "class_standard_error_hours": {
+      "critical": 0.09636391325737037,
+      "urgent": 0.05269108737869415,
+      "standard": 0.020373670436298053
+    },
+    "class_probabilities": {
+      "critical": 0.2,
+      "urgent": 0.3,
+      "standard": 0.5
+    },
+    "empirical_class_proportions": {
+      "critical": 0.199471,
+      "urgent": 0.30031,
+      "standard": 0.500219
+    },
+    "gamma_cv": 0.6,
+    "gamma_alpha": 2.7777777777777777,
+    "mu_k": {
+      "critical": 72.0,
+      "urgent": 48.0,
+      "standard": 24.0
+    }
+  },
+  "seed_isolation": {
+    "val_vs_test_disjoint": true,
+    "training_inventory_supplied": true,
+    "training_disjoint": true,
+    "calibration_inventory_supplied": true,
+    "calibration_disjoint": true,
+    "fully_isolated": true,
+    "summary": "Val vs Test: DISJOINT; Training: DISJOINT; Calibration: DISJOINT; Overall: FULLY ISOLATED"
+  },
+  "seed_ranges": {
+    "training": [
+      0,
+      99999
+    ],
+    "validation": [
+      100000,
+      199999
+    ],
+    "test": [
+      200000,
+      299999
+    ],
+    "calibration": [
+      300000,
+      399999
+    ]
+  },
+  "training_seed_provenance": {
+    "source": "episode_seed_stream_schedule",
+    "experiments_config_path": "configs\\experiments.yaml",
+    "count": 8736,
+    "min_seed": 5,
+    "max_seed": 99989,
+    "waves": {
+      "wave1": {
+        "experiment": "A",
+        "training_run_seeds": [
+          42,
+          123,
+          7
+        ],
+        "episode_budget": 1500,
+        "episodes_drawn": 4500
+      },
+      "wave2": {
+        "experiment": "A",
+        "training_run_seeds": [
+          42,
+          123,
+          7
+        ],
+        "episode_budget": 1500,
+        "episodes_drawn": 4500
+      },
+      "wave3": {
+        "experiment": "B",
+        "training_run_seeds": [
+          42,
+          123,
+          7
+        ],
+        "episode_budget": 3000,
+        "episodes_drawn": 9000
+      }
+    }
+  },
+  "pooled_rho_ge_1": {
+    "episode_count": 120,
+    "measured_arrivals": 11267,
+    "adverse_events": 1513,
+    "adverse_rate": 0.13428596787077304,
+    "adverse_rate_pct": 13.428596787077304,
+    "weighted_adverse_burden": 1885.0,
+    "war": 0.1673027425224106,
+    "arrivals_by_class": {
+      "critical": 2259,
+      "urgent": 3436,
+      "standard": 5572
+    },
+    "adverse_by_class": {
+      "critical": 91,
+      "urgent": 190,
+      "standard": 1232
+    },
+    "per_class_adverse_rates": {
+      "critical": 0.04028331119964586,
+      "urgent": 0.05529685681024447,
+      "standard": 0.22110552763819097
+    },
+    "per_class_adverse_rates_pct": {
+      "critical": 4.0283311199645855,
+      "urgent": 5.529685681024446,
+      "standard": 22.110552763819097
+    }
+  },
+  "cells": [
+    {
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "episode_count": 10,
+      "measured_arrivals": 607,
+      "adverse_events": 35,
+      "adverse_rate": 0.057660626029654036,
+      "adverse_rate_pct": 5.766062602965404,
+      "weighted_adverse_burden": 48.0,
+      "war": 0.07907742998352553,
+      "arrivals_by_class": {
+        "critical": 115,
+        "urgent": 188,
+        "standard": 304
+      },
+      "adverse_by_class": {
+        "critical": 3,
+        "urgent": 7,
+        "standard": 25
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.02608695652173913,
+        "urgent": 0.03723404255319149,
+        "standard": 0.08223684210526316
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 2.608695652173913,
+        "urgent": 3.723404255319149,
+        "standard": 8.223684210526317
+      }
+    },
+    {
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "episode_count": 10,
+      "measured_arrivals": 661,
+      "adverse_events": 76,
+      "adverse_rate": 0.11497730711043873,
+      "adverse_rate_pct": 11.497730711043873,
+      "weighted_adverse_burden": 96.0,
+      "war": 0.14523449319213314,
+      "arrivals_by_class": {
+        "critical": 143,
+        "urgent": 171,
+        "standard": 347
+      },
+      "adverse_by_class": {
+        "critical": 7,
+        "urgent": 6,
+        "standard": 63
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.04895104895104895,
+        "urgent": 0.03508771929824561,
+        "standard": 0.18155619596541786
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.895104895104895,
+        "urgent": 3.508771929824561,
+        "standard": 18.155619596541786
+      }
+    },
+    {
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "episode_count": 10,
+      "measured_arrivals": 792,
+      "adverse_events": 121,
+      "adverse_rate": 0.1527777777777778,
+      "adverse_rate_pct": 15.277777777777779,
+      "weighted_adverse_burden": 165.0,
+      "war": 0.20833333333333334,
+      "arrivals_by_class": {
+        "critical": 166,
+        "urgent": 235,
+        "standard": 391
+      },
+      "adverse_by_class": {
+        "critical": 10,
+        "urgent": 24,
+        "standard": 87
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.060240963855421686,
+        "urgent": 0.10212765957446808,
+        "standard": 0.22250639386189258
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 6.024096385542169,
+        "urgent": 10.212765957446807,
+        "standard": 22.25063938618926
+      }
+    },
+    {
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "episode_count": 10,
+      "measured_arrivals": 827,
+      "adverse_events": 147,
+      "adverse_rate": 0.1777509068923821,
+      "adverse_rate_pct": 17.77509068923821,
+      "weighted_adverse_burden": 188.0,
+      "war": 0.22732769044740025,
+      "arrivals_by_class": {
+        "critical": 176,
+        "urgent": 255,
+        "standard": 396
+      },
+      "adverse_by_class": {
+        "critical": 12,
+        "urgent": 17,
+        "standard": 118
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.06818181818181818,
+        "urgent": 0.06666666666666667,
+        "standard": 0.29797979797979796
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 6.8181818181818175,
+        "urgent": 6.666666666666667,
+        "standard": 29.797979797979796
+      }
+    },
+    {
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "episode_count": 10,
+      "measured_arrivals": 841,
+      "adverse_events": 68,
+      "adverse_rate": 0.08085612366230678,
+      "adverse_rate_pct": 8.085612366230679,
+      "weighted_adverse_burden": 86.0,
+      "war": 0.10225921521997622,
+      "arrivals_by_class": {
+        "critical": 180,
+        "urgent": 240,
+        "standard": 421
+      },
+      "adverse_by_class": {
+        "critical": 3,
+        "urgent": 12,
+        "standard": 53
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.016666666666666666,
+        "urgent": 0.05,
+        "standard": 0.12589073634204276
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 1.6666666666666667,
+        "urgent": 5.0,
+        "standard": 12.589073634204276
+      }
+    },
+    {
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "episode_count": 10,
+      "measured_arrivals": 975,
+      "adverse_events": 105,
+      "adverse_rate": 0.1076923076923077,
+      "adverse_rate_pct": 10.76923076923077,
+      "weighted_adverse_burden": 136.0,
+      "war": 0.13948717948717948,
+      "arrivals_by_class": {
+        "critical": 198,
+        "urgent": 299,
+        "standard": 478
+      },
+      "adverse_by_class": {
+        "critical": 8,
+        "urgent": 15,
+        "standard": 82
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.04040404040404041,
+        "urgent": 0.05016722408026756,
+        "standard": 0.17154811715481172
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.040404040404041,
+        "urgent": 5.016722408026756,
+        "standard": 17.154811715481173
+      }
+    },
+    {
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "episode_count": 10,
+      "measured_arrivals": 963,
+      "adverse_events": 132,
+      "adverse_rate": 0.13707165109034267,
+      "adverse_rate_pct": 13.707165109034266,
+      "weighted_adverse_burden": 163.0,
+      "war": 0.16926272066458983,
+      "arrivals_by_class": {
+        "critical": 214,
+        "urgent": 279,
+        "standard": 470
+      },
+      "adverse_by_class": {
+        "critical": 8,
+        "urgent": 15,
+        "standard": 109
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.037383177570093455,
+        "urgent": 0.053763440860215055,
+        "standard": 0.23191489361702128
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.7383177570093453,
+        "urgent": 5.376344086021505,
+        "standard": 23.19148936170213
+      }
+    },
+    {
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "episode_count": 10,
+      "measured_arrivals": 1072,
+      "adverse_events": 213,
+      "adverse_rate": 0.19869402985074627,
+      "adverse_rate_pct": 19.86940298507463,
+      "weighted_adverse_burden": 256.0,
+      "war": 0.23880597014925373,
+      "arrivals_by_class": {
+        "critical": 211,
+        "urgent": 332,
+        "standard": 529
+      },
+      "adverse_by_class": {
+        "critical": 11,
+        "urgent": 21,
+        "standard": 181
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.052132701421800945,
+        "urgent": 0.06325301204819277,
+        "standard": 0.34215500945179583
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.213270142180095,
+        "urgent": 6.325301204819277,
+        "standard": 34.215500945179585
+      }
+    },
+    {
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "episode_count": 10,
+      "measured_arrivals": 994,
+      "adverse_events": 59,
+      "adverse_rate": 0.059356136820925554,
+      "adverse_rate_pct": 5.935613682092555,
+      "weighted_adverse_burden": 88.0,
+      "war": 0.08853118712273642,
+      "arrivals_by_class": {
+        "critical": 220,
+        "urgent": 312,
+        "standard": 462
+      },
+      "adverse_by_class": {
+        "critical": 7,
+        "urgent": 15,
+        "standard": 37
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.031818181818181815,
+        "urgent": 0.04807692307692308,
+        "standard": 0.08008658008658008
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.1818181818181817,
+        "urgent": 4.807692307692308,
+        "standard": 8.008658008658008
+      }
+    },
+    {
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "episode_count": 10,
+      "measured_arrivals": 1055,
+      "adverse_events": 99,
+      "adverse_rate": 0.0938388625592417,
+      "adverse_rate_pct": 9.383886255924171,
+      "weighted_adverse_burden": 125.0,
+      "war": 0.11848341232227488,
+      "arrivals_by_class": {
+        "critical": 193,
+        "urgent": 346,
+        "standard": 516
+      },
+      "adverse_by_class": {
+        "critical": 6,
+        "urgent": 14,
+        "standard": 79
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.031088082901554404,
+        "urgent": 0.04046242774566474,
+        "standard": 0.15310077519379844
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.1088082901554404,
+        "urgent": 4.046242774566474,
+        "standard": 15.310077519379844
+      }
+    },
+    {
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "episode_count": 10,
+      "measured_arrivals": 1199,
+      "adverse_events": 199,
+      "adverse_rate": 0.16597164303586323,
+      "adverse_rate_pct": 16.59716430358632,
+      "weighted_adverse_burden": 222.0,
+      "war": 0.18515429524603835,
+      "arrivals_by_class": {
+        "critical": 215,
+        "urgent": 350,
+        "standard": 634
+      },
+      "adverse_by_class": {
+        "critical": 7,
+        "urgent": 9,
+        "standard": 183
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.03255813953488372,
+        "urgent": 0.025714285714285714,
+        "standard": 0.2886435331230284
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.255813953488372,
+        "urgent": 2.571428571428571,
+        "standard": 28.86435331230284
+      }
+    },
+    {
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "episode_count": 10,
+      "measured_arrivals": 1281,
+      "adverse_events": 259,
+      "adverse_rate": 0.20218579234972678,
+      "adverse_rate_pct": 20.21857923497268,
+      "weighted_adverse_burden": 312.0,
+      "war": 0.24355971896955503,
+      "arrivals_by_class": {
+        "critical": 228,
+        "urgent": 429,
+        "standard": 624
+      },
+      "adverse_by_class": {
+        "critical": 9,
+        "urgent": 35,
+        "standard": 215
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.039473684210526314,
+        "urgent": 0.08158508158508158,
+        "standard": 0.34455128205128205
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.9473684210526314,
+        "urgent": 8.158508158508159,
+        "standard": 34.455128205128204
+      }
+    }
+  ],
+  "tuning_history": [
+    {
+      "attempt": 0,
+      "scale_factor": 1.0,
+      "p0_k": {
+        "critical": 0.02,
+        "urgent": 0.01,
+        "standard": 0.005
+      },
+      "T_haz_k": {
+        "critical": 12.0,
+        "urgent": 24.0,
+        "standard": 48.0
+      },
+      "measured_arrivals": 11267,
+      "adverse_events": 2011,
+      "pooled_adverse_rate": 0.17848584361409425,
+      "pooled_adverse_rate_pct": 17.848584361409426,
+      "pooled_war": 0.24167924025916393,
+      "acceptance_passed": false
+    },
+    {
+      "attempt": 1,
+      "scale_factor": 0.5602685231228245,
+      "p0_k": {
+        "critical": 0.01120537046245649,
+        "urgent": 0.005602685231228245,
+        "standard": 0.0028013426156141227
+      },
+      "T_haz_k": {
+        "critical": 12.0,
+        "urgent": 24.0,
+        "standard": 48.0
+      },
+      "measured_arrivals": 11267,
+      "adverse_events": 1797,
+      "pooled_adverse_rate": 0.15949232271234579,
+      "pooled_adverse_rate_pct": 15.949232271234578,
+      "pooled_war": 0.20555604863761426,
+      "acceptance_passed": false
+    },
+    {
+      "attempt": 2,
+      "scale_factor": 0.3512824401794582,
+      "p0_k": {
+        "critical": 0.007025648803589164,
+        "urgent": 0.003512824401794582,
+        "standard": 0.001756412200897291
+      },
+      "T_haz_k": {
+        "critical": 12.0,
+        "urgent": 24.0,
+        "standard": 48.0
+      },
+      "measured_arrivals": 11267,
+      "adverse_events": 1513,
+      "pooled_adverse_rate": 0.13428596787077304,
+      "pooled_adverse_rate_pct": 13.428596787077304,
+      "pooled_war": 0.1673027425224106,
+      "acceptance_passed": true
+    }
+  ],
+  "episodes": [
+    {
+      "scenario_id": "cal_B8_rho1.0_rep1_s300001",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300001,
+      "steps": 382,
+      "measured_arrivals": 49,
+      "adverse_events": 0,
+      "adverse_rate": 0.0,
+      "adverse_rate_pct": 0.0,
+      "weighted_adverse_burden": 0.0,
+      "war": 0.0,
+      "arrivals_by_class": {
+        "critical": 9,
+        "urgent": 16,
+        "standard": 24
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 0
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.0
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.0
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep2_s300002",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300002,
+      "steps": 399,
+      "measured_arrivals": 66,
+      "adverse_events": 0,
+      "adverse_rate": 0.0,
+      "adverse_rate_pct": 0.0,
+      "weighted_adverse_burden": 0.0,
+      "war": 0.0,
+      "arrivals_by_class": {
+        "critical": 11,
+        "urgent": 22,
+        "standard": 33
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 0
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.0
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.0
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep3_s300003",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300003,
+      "steps": 394,
+      "measured_arrivals": 65,
+      "adverse_events": 12,
+      "adverse_rate": 0.18461538461538463,
+      "adverse_rate_pct": 18.461538461538463,
+      "weighted_adverse_burden": 14.0,
+      "war": 0.2153846153846154,
+      "arrivals_by_class": {
+        "critical": 15,
+        "urgent": 21,
+        "standard": 29
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 2,
+        "standard": 10
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.09523809523809523,
+        "standard": 0.3448275862068966
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 9.5238,
+        "standard": 34.4828
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep4_s300004",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300004,
+      "steps": 402,
+      "measured_arrivals": 72,
+      "adverse_events": 3,
+      "adverse_rate": 0.041666666666666664,
+      "adverse_rate_pct": 4.166666666666666,
+      "weighted_adverse_burden": 3.0,
+      "war": 0.041666666666666664,
+      "arrivals_by_class": {
+        "critical": 12,
+        "urgent": 19,
+        "standard": 41
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 3
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.07317073170731707
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 7.3171
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep5_s300005",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300005,
+      "steps": 401,
+      "measured_arrivals": 64,
+      "adverse_events": 5,
+      "adverse_rate": 0.078125,
+      "adverse_rate_pct": 7.8125,
+      "weighted_adverse_burden": 10.0,
+      "war": 0.15625,
+      "arrivals_by_class": {
+        "critical": 16,
+        "urgent": 22,
+        "standard": 26
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 3,
+        "standard": 1
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0625,
+        "urgent": 0.13636363636363635,
+        "standard": 0.038461538461538464
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 6.25,
+        "urgent": 13.6364,
+        "standard": 3.8462
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep6_s300006",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300006,
+      "steps": 394,
+      "measured_arrivals": 59,
+      "adverse_events": 1,
+      "adverse_rate": 0.01694915254237288,
+      "adverse_rate_pct": 1.694915254237288,
+      "weighted_adverse_burden": 3.0,
+      "war": 0.05084745762711865,
+      "arrivals_by_class": {
+        "critical": 8,
+        "urgent": 19,
+        "standard": 32
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 0
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.125,
+        "urgent": 0.0,
+        "standard": 0.0
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 12.5,
+        "urgent": 0.0,
+        "standard": 0.0
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep7_s300007",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300007,
+      "steps": 385,
+      "measured_arrivals": 68,
+      "adverse_events": 13,
+      "adverse_rate": 0.19117647058823528,
+      "adverse_rate_pct": 19.11764705882353,
+      "weighted_adverse_burden": 17.0,
+      "war": 0.25,
+      "arrivals_by_class": {
+        "critical": 20,
+        "urgent": 19,
+        "standard": 29
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 2,
+        "standard": 10
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.05,
+        "urgent": 0.10526315789473684,
+        "standard": 0.3448275862068966
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.0,
+        "urgent": 10.5263,
+        "standard": 34.4828
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep8_s300008",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300008,
+      "steps": 382,
+      "measured_arrivals": 47,
+      "adverse_events": 0,
+      "adverse_rate": 0.0,
+      "adverse_rate_pct": 0.0,
+      "weighted_adverse_burden": 0.0,
+      "war": 0.0,
+      "arrivals_by_class": {
+        "critical": 8,
+        "urgent": 9,
+        "standard": 30
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 0
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.0
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.0
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep9_s300009",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300009,
+      "steps": 388,
+      "measured_arrivals": 52,
+      "adverse_events": 0,
+      "adverse_rate": 0.0,
+      "adverse_rate_pct": 0.0,
+      "weighted_adverse_burden": 0.0,
+      "war": 0.0,
+      "arrivals_by_class": {
+        "critical": 6,
+        "urgent": 23,
+        "standard": 23
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 0
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.0
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.0
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep10_s300010",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300010,
+      "steps": 398,
+      "measured_arrivals": 65,
+      "adverse_events": 1,
+      "adverse_rate": 0.015384615384615385,
+      "adverse_rate_pct": 1.5384615384615385,
+      "weighted_adverse_burden": 1.0,
+      "war": 0.015384615384615385,
+      "arrivals_by_class": {
+        "critical": 10,
+        "urgent": 18,
+        "standard": 37
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 1
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.02702702702702703
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 2.7027
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep1_s300011",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300011,
+      "steps": 397,
+      "measured_arrivals": 68,
+      "adverse_events": 4,
+      "adverse_rate": 0.058823529411764705,
+      "adverse_rate_pct": 5.88235294117647,
+      "weighted_adverse_burden": 5.0,
+      "war": 0.07352941176470588,
+      "arrivals_by_class": {
+        "critical": 11,
+        "urgent": 15,
+        "standard": 42
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 3
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.06666666666666667,
+        "standard": 0.07142857142857142
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 6.6667,
+        "standard": 7.1429
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep2_s300012",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300012,
+      "steps": 393,
+      "measured_arrivals": 58,
+      "adverse_events": 2,
+      "adverse_rate": 0.034482758620689655,
+      "adverse_rate_pct": 3.4482758620689653,
+      "weighted_adverse_burden": 2.0,
+      "war": 0.034482758620689655,
+      "arrivals_by_class": {
+        "critical": 10,
+        "urgent": 12,
+        "standard": 36
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 2
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.05555555555555555
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 5.5556
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep3_s300013",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300013,
+      "steps": 381,
+      "measured_arrivals": 69,
+      "adverse_events": 14,
+      "adverse_rate": 0.2028985507246377,
+      "adverse_rate_pct": 20.28985507246377,
+      "weighted_adverse_burden": 21.0,
+      "war": 0.30434782608695654,
+      "arrivals_by_class": {
+        "critical": 17,
+        "urgent": 23,
+        "standard": 29
+      },
+      "adverse_by_class": {
+        "critical": 3,
+        "urgent": 1,
+        "standard": 10
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.17647058823529413,
+        "urgent": 0.043478260869565216,
+        "standard": 0.3448275862068966
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 17.6471,
+        "urgent": 4.3478,
+        "standard": 34.4828
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep4_s300014",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300014,
+      "steps": 393,
+      "measured_arrivals": 52,
+      "adverse_events": 0,
+      "adverse_rate": 0.0,
+      "adverse_rate_pct": 0.0,
+      "weighted_adverse_burden": 0.0,
+      "war": 0.0,
+      "arrivals_by_class": {
+        "critical": 16,
+        "urgent": 9,
+        "standard": 27
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 0
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.0
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.0
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep5_s300015",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300015,
+      "steps": 391,
+      "measured_arrivals": 73,
+      "adverse_events": 10,
+      "adverse_rate": 0.136986301369863,
+      "adverse_rate_pct": 13.698630136986301,
+      "weighted_adverse_burden": 10.0,
+      "war": 0.136986301369863,
+      "arrivals_by_class": {
+        "critical": 12,
+        "urgent": 22,
+        "standard": 39
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 10
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.2564102564102564
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 25.641
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep6_s300016",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300016,
+      "steps": 392,
+      "measured_arrivals": 60,
+      "adverse_events": 4,
+      "adverse_rate": 0.06666666666666667,
+      "adverse_rate_pct": 6.666666666666667,
+      "weighted_adverse_burden": 5.0,
+      "war": 0.08333333333333333,
+      "arrivals_by_class": {
+        "critical": 14,
+        "urgent": 12,
+        "standard": 34
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 3
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.08333333333333333,
+        "standard": 0.08823529411764706
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 8.3333,
+        "standard": 8.8235
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep7_s300017",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300017,
+      "steps": 389,
+      "measured_arrivals": 69,
+      "adverse_events": 8,
+      "adverse_rate": 0.11594202898550725,
+      "adverse_rate_pct": 11.594202898550725,
+      "weighted_adverse_burden": 10.0,
+      "war": 0.14492753623188406,
+      "arrivals_by_class": {
+        "critical": 15,
+        "urgent": 14,
+        "standard": 40
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 2,
+        "standard": 6
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.14285714285714285,
+        "standard": 0.15
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 14.2857,
+        "standard": 15.0
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep8_s300018",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300018,
+      "steps": 402,
+      "measured_arrivals": 67,
+      "adverse_events": 5,
+      "adverse_rate": 0.07462686567164178,
+      "adverse_rate_pct": 7.462686567164178,
+      "weighted_adverse_burden": 7.0,
+      "war": 0.1044776119402985,
+      "arrivals_by_class": {
+        "critical": 13,
+        "urgent": 24,
+        "standard": 30
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 4
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.07692307692307693,
+        "urgent": 0.0,
+        "standard": 0.13333333333333333
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 7.6923,
+        "urgent": 0.0,
+        "standard": 13.3333
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep9_s300019",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300019,
+      "steps": 401,
+      "measured_arrivals": 69,
+      "adverse_events": 4,
+      "adverse_rate": 0.057971014492753624,
+      "adverse_rate_pct": 5.797101449275362,
+      "weighted_adverse_burden": 6.0,
+      "war": 0.08695652173913043,
+      "arrivals_by_class": {
+        "critical": 16,
+        "urgent": 21,
+        "standard": 32
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 3
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0625,
+        "urgent": 0.0,
+        "standard": 0.09375
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 6.25,
+        "urgent": 0.0,
+        "standard": 9.375
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep10_s300020",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300020,
+      "steps": 376,
+      "measured_arrivals": 76,
+      "adverse_events": 25,
+      "adverse_rate": 0.32894736842105265,
+      "adverse_rate_pct": 32.89473684210527,
+      "weighted_adverse_burden": 30.0,
+      "war": 0.39473684210526316,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 19,
+        "standard": 38
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 1,
+        "standard": 22
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.10526315789473684,
+        "urgent": 0.05263157894736842,
+        "standard": 0.5789473684210527
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 10.5263,
+        "urgent": 5.2632,
+        "standard": 57.8947
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep1_s300021",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300021,
+      "steps": 384,
+      "measured_arrivals": 86,
+      "adverse_events": 22,
+      "adverse_rate": 0.2558139534883721,
+      "adverse_rate_pct": 25.581395348837212,
+      "weighted_adverse_burden": 30.0,
+      "war": 0.3488372093023256,
+      "arrivals_by_class": {
+        "critical": 25,
+        "urgent": 23,
+        "standard": 38
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 6,
+        "standard": 15
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.04,
+        "urgent": 0.2608695652173913,
+        "standard": 0.39473684210526316
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.0,
+        "urgent": 26.087,
+        "standard": 39.4737
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep2_s300022",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300022,
+      "steps": 380,
+      "measured_arrivals": 93,
+      "adverse_events": 28,
+      "adverse_rate": 0.3010752688172043,
+      "adverse_rate_pct": 30.107526881720432,
+      "weighted_adverse_burden": 44.0,
+      "war": 0.4731182795698925,
+      "arrivals_by_class": {
+        "critical": 21,
+        "urgent": 36,
+        "standard": 36
+      },
+      "adverse_by_class": {
+        "critical": 3,
+        "urgent": 10,
+        "standard": 15
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.14285714285714285,
+        "urgent": 0.2777777777777778,
+        "standard": 0.4166666666666667
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 14.2857,
+        "urgent": 27.7778,
+        "standard": 41.6667
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep3_s300023",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300023,
+      "steps": 399,
+      "measured_arrivals": 56,
+      "adverse_events": 3,
+      "adverse_rate": 0.05357142857142857,
+      "adverse_rate_pct": 5.357142857142857,
+      "weighted_adverse_burden": 4.0,
+      "war": 0.07142857142857142,
+      "arrivals_by_class": {
+        "critical": 11,
+        "urgent": 20,
+        "standard": 25
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 2
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.05,
+        "standard": 0.08
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 5.0,
+        "standard": 8.0
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep4_s300024",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300024,
+      "steps": 387,
+      "measured_arrivals": 85,
+      "adverse_events": 25,
+      "adverse_rate": 0.29411764705882354,
+      "adverse_rate_pct": 29.411764705882355,
+      "weighted_adverse_burden": 32.0,
+      "war": 0.3764705882352941,
+      "arrivals_by_class": {
+        "critical": 13,
+        "urgent": 29,
+        "standard": 43
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 5,
+        "standard": 19
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.07692307692307693,
+        "urgent": 0.1724137931034483,
+        "standard": 0.4418604651162791
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 7.6923,
+        "urgent": 17.2414,
+        "standard": 44.186
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep5_s300025",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300025,
+      "steps": 402,
+      "measured_arrivals": 80,
+      "adverse_events": 5,
+      "adverse_rate": 0.0625,
+      "adverse_rate_pct": 6.25,
+      "weighted_adverse_burden": 5.0,
+      "war": 0.0625,
+      "arrivals_by_class": {
+        "critical": 15,
+        "urgent": 18,
+        "standard": 47
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 5
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.10638297872340426
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 10.6383
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep6_s300026",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300026,
+      "steps": 399,
+      "measured_arrivals": 77,
+      "adverse_events": 7,
+      "adverse_rate": 0.09090909090909091,
+      "adverse_rate_pct": 9.090909090909092,
+      "weighted_adverse_burden": 10.0,
+      "war": 0.12987012987012986,
+      "arrivals_by_class": {
+        "critical": 12,
+        "urgent": 28,
+        "standard": 37
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 1,
+        "standard": 5
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.08333333333333333,
+        "urgent": 0.03571428571428571,
+        "standard": 0.13513513513513514
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 8.3333,
+        "urgent": 3.5714,
+        "standard": 13.5135
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep7_s300027",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300027,
+      "steps": 403,
+      "measured_arrivals": 66,
+      "adverse_events": 3,
+      "adverse_rate": 0.045454545454545456,
+      "adverse_rate_pct": 4.545454545454546,
+      "weighted_adverse_burden": 5.0,
+      "war": 0.07575757575757576,
+      "arrivals_by_class": {
+        "critical": 17,
+        "urgent": 19,
+        "standard": 30
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 2
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.058823529411764705,
+        "urgent": 0.0,
+        "standard": 0.06666666666666667
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.8824,
+        "urgent": 0.0,
+        "standard": 6.6667
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep8_s300028",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300028,
+      "steps": 402,
+      "measured_arrivals": 66,
+      "adverse_events": 1,
+      "adverse_rate": 0.015151515151515152,
+      "adverse_rate_pct": 1.5151515151515151,
+      "weighted_adverse_burden": 1.0,
+      "war": 0.015151515151515152,
+      "arrivals_by_class": {
+        "critical": 16,
+        "urgent": 12,
+        "standard": 38
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 1
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.02631578947368421
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 2.6316
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep9_s300029",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300029,
+      "steps": 400,
+      "measured_arrivals": 88,
+      "adverse_events": 10,
+      "adverse_rate": 0.11363636363636363,
+      "adverse_rate_pct": 11.363636363636363,
+      "weighted_adverse_burden": 13.0,
+      "war": 0.14772727272727273,
+      "arrivals_by_class": {
+        "critical": 18,
+        "urgent": 23,
+        "standard": 47
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 1,
+        "standard": 8
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.05555555555555555,
+        "urgent": 0.043478260869565216,
+        "standard": 0.1702127659574468
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.5556,
+        "urgent": 4.3478,
+        "standard": 17.0213
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep10_s300030",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300030,
+      "steps": 405,
+      "measured_arrivals": 95,
+      "adverse_events": 17,
+      "adverse_rate": 0.17894736842105263,
+      "adverse_rate_pct": 17.894736842105264,
+      "weighted_adverse_burden": 21.0,
+      "war": 0.22105263157894736,
+      "arrivals_by_class": {
+        "critical": 18,
+        "urgent": 27,
+        "standard": 50
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 0,
+        "standard": 15
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.1111111111111111,
+        "urgent": 0.0,
+        "standard": 0.3
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 11.1111,
+        "urgent": 0.0,
+        "standard": 30.0
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep1_s300031",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300031,
+      "steps": 397,
+      "measured_arrivals": 85,
+      "adverse_events": 14,
+      "adverse_rate": 0.16470588235294117,
+      "adverse_rate_pct": 16.470588235294116,
+      "weighted_adverse_burden": 19.0,
+      "war": 0.2235294117647059,
+      "arrivals_by_class": {
+        "critical": 21,
+        "urgent": 24,
+        "standard": 40
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 1,
+        "standard": 11
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.09523809523809523,
+        "urgent": 0.041666666666666664,
+        "standard": 0.275
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 9.5238,
+        "urgent": 4.1667,
+        "standard": 27.5
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep2_s300032",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300032,
+      "steps": 392,
+      "measured_arrivals": 59,
+      "adverse_events": 1,
+      "adverse_rate": 0.01694915254237288,
+      "adverse_rate_pct": 1.694915254237288,
+      "weighted_adverse_burden": 1.0,
+      "war": 0.01694915254237288,
+      "arrivals_by_class": {
+        "critical": 10,
+        "urgent": 19,
+        "standard": 30
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 1
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.03333333333333333
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 3.3333
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep3_s300033",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300033,
+      "steps": 379,
+      "measured_arrivals": 97,
+      "adverse_events": 35,
+      "adverse_rate": 0.36082474226804123,
+      "adverse_rate_pct": 36.08247422680412,
+      "weighted_adverse_burden": 42.0,
+      "war": 0.4329896907216495,
+      "arrivals_by_class": {
+        "critical": 25,
+        "urgent": 30,
+        "standard": 42
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 5,
+        "standard": 29
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.04,
+        "urgent": 0.16666666666666666,
+        "standard": 0.6904761904761905
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.0,
+        "urgent": 16.6667,
+        "standard": 69.0476
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep4_s300034",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300034,
+      "steps": 392,
+      "measured_arrivals": 108,
+      "adverse_events": 28,
+      "adverse_rate": 0.25925925925925924,
+      "adverse_rate_pct": 25.925925925925924,
+      "weighted_adverse_burden": 37.0,
+      "war": 0.3425925925925926,
+      "arrivals_by_class": {
+        "critical": 25,
+        "urgent": 36,
+        "standard": 47
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 5,
+        "standard": 21
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.08,
+        "urgent": 0.1388888888888889,
+        "standard": 0.44680851063829785
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 8.0,
+        "urgent": 13.8889,
+        "standard": 44.6809
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep5_s300035",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300035,
+      "steps": 399,
+      "measured_arrivals": 69,
+      "adverse_events": 6,
+      "adverse_rate": 0.08695652173913043,
+      "adverse_rate_pct": 8.695652173913043,
+      "weighted_adverse_burden": 8.0,
+      "war": 0.11594202898550725,
+      "arrivals_by_class": {
+        "critical": 16,
+        "urgent": 18,
+        "standard": 35
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 5
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0625,
+        "urgent": 0.0,
+        "standard": 0.14285714285714285
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 6.25,
+        "urgent": 0.0,
+        "standard": 14.2857
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep6_s300036",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300036,
+      "steps": 390,
+      "measured_arrivals": 81,
+      "adverse_events": 20,
+      "adverse_rate": 0.24691358024691357,
+      "adverse_rate_pct": 24.691358024691358,
+      "weighted_adverse_burden": 24.0,
+      "war": 0.2962962962962963,
+      "arrivals_by_class": {
+        "critical": 14,
+        "urgent": 25,
+        "standard": 42
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 2,
+        "standard": 17
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.07142857142857142,
+        "urgent": 0.08,
+        "standard": 0.40476190476190477
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 7.1429,
+        "urgent": 8.0,
+        "standard": 40.4762
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep7_s300037",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300037,
+      "steps": 398,
+      "measured_arrivals": 82,
+      "adverse_events": 10,
+      "adverse_rate": 0.12195121951219512,
+      "adverse_rate_pct": 12.195121951219512,
+      "weighted_adverse_burden": 10.0,
+      "war": 0.12195121951219512,
+      "arrivals_by_class": {
+        "critical": 15,
+        "urgent": 22,
+        "standard": 45
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 10
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.2222222222222222
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 22.2222
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep8_s300038",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300038,
+      "steps": 394,
+      "measured_arrivals": 85,
+      "adverse_events": 10,
+      "adverse_rate": 0.11764705882352941,
+      "adverse_rate_pct": 11.76470588235294,
+      "weighted_adverse_burden": 18.0,
+      "war": 0.21176470588235294,
+      "arrivals_by_class": {
+        "critical": 18,
+        "urgent": 31,
+        "standard": 36
+      },
+      "adverse_by_class": {
+        "critical": 3,
+        "urgent": 2,
+        "standard": 5
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.16666666666666666,
+        "urgent": 0.06451612903225806,
+        "standard": 0.1388888888888889
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 16.6667,
+        "urgent": 6.4516,
+        "standard": 13.8889
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep9_s300039",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300039,
+      "steps": 396,
+      "measured_arrivals": 90,
+      "adverse_events": 13,
+      "adverse_rate": 0.14444444444444443,
+      "adverse_rate_pct": 14.444444444444443,
+      "weighted_adverse_burden": 17.0,
+      "war": 0.18888888888888888,
+      "arrivals_by_class": {
+        "critical": 17,
+        "urgent": 26,
+        "standard": 47
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 2,
+        "standard": 10
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.058823529411764705,
+        "urgent": 0.07692307692307693,
+        "standard": 0.2127659574468085
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.8824,
+        "urgent": 7.6923,
+        "standard": 21.2766
+      }
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep10_s300040",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300040,
+      "steps": 378,
+      "measured_arrivals": 71,
+      "adverse_events": 10,
+      "adverse_rate": 0.14084507042253522,
+      "adverse_rate_pct": 14.084507042253522,
+      "weighted_adverse_burden": 12.0,
+      "war": 0.16901408450704225,
+      "arrivals_by_class": {
+        "critical": 15,
+        "urgent": 24,
+        "standard": 32
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 9
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.06666666666666667,
+        "urgent": 0.0,
+        "standard": 0.28125
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 6.6667,
+        "urgent": 0.0,
+        "standard": 28.125
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep1_s300041",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300041,
+      "steps": 404,
+      "measured_arrivals": 83,
+      "adverse_events": 9,
+      "adverse_rate": 0.10843373493975904,
+      "adverse_rate_pct": 10.843373493975903,
+      "weighted_adverse_burden": 13.0,
+      "war": 0.1566265060240964,
+      "arrivals_by_class": {
+        "critical": 21,
+        "urgent": 27,
+        "standard": 35
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 0,
+        "standard": 7
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.09523809523809523,
+        "urgent": 0.0,
+        "standard": 0.2
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 9.5238,
+        "urgent": 0.0,
+        "standard": 20.0
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep2_s300042",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300042,
+      "steps": 401,
+      "measured_arrivals": 86,
+      "adverse_events": 12,
+      "adverse_rate": 0.13953488372093023,
+      "adverse_rate_pct": 13.953488372093023,
+      "weighted_adverse_burden": 16.0,
+      "war": 0.18604651162790697,
+      "arrivals_by_class": {
+        "critical": 21,
+        "urgent": 21,
+        "standard": 44
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 4,
+        "standard": 8
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.19047619047619047,
+        "standard": 0.18181818181818182
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 19.0476,
+        "standard": 18.1818
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep3_s300043",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300043,
+      "steps": 405,
+      "measured_arrivals": 90,
+      "adverse_events": 10,
+      "adverse_rate": 0.1111111111111111,
+      "adverse_rate_pct": 11.11111111111111,
+      "weighted_adverse_burden": 12.0,
+      "war": 0.13333333333333333,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 22,
+        "standard": 49
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 2,
+        "standard": 8
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.09090909090909091,
+        "standard": 0.16326530612244897
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 9.0909,
+        "standard": 16.3265
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep4_s300044",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300044,
+      "steps": 403,
+      "measured_arrivals": 80,
+      "adverse_events": 5,
+      "adverse_rate": 0.0625,
+      "adverse_rate_pct": 6.25,
+      "weighted_adverse_burden": 5.0,
+      "war": 0.0625,
+      "arrivals_by_class": {
+        "critical": 11,
+        "urgent": 26,
+        "standard": 43
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 5
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.11627906976744186
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 11.6279
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep5_s300045",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300045,
+      "steps": 400,
+      "measured_arrivals": 92,
+      "adverse_events": 9,
+      "adverse_rate": 0.09782608695652174,
+      "adverse_rate_pct": 9.782608695652174,
+      "weighted_adverse_burden": 12.0,
+      "war": 0.13043478260869565,
+      "arrivals_by_class": {
+        "critical": 18,
+        "urgent": 26,
+        "standard": 48
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 3,
+        "standard": 6
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.11538461538461539,
+        "standard": 0.125
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 11.5385,
+        "standard": 12.5
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep6_s300046",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300046,
+      "steps": 419,
+      "measured_arrivals": 91,
+      "adverse_events": 3,
+      "adverse_rate": 0.03296703296703297,
+      "adverse_rate_pct": 3.296703296703297,
+      "weighted_adverse_burden": 4.0,
+      "war": 0.04395604395604396,
+      "arrivals_by_class": {
+        "critical": 18,
+        "urgent": 24,
+        "standard": 49
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 2
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.041666666666666664,
+        "standard": 0.04081632653061224
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 4.1667,
+        "standard": 4.0816
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep7_s300047",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300047,
+      "steps": 414,
+      "measured_arrivals": 82,
+      "adverse_events": 7,
+      "adverse_rate": 0.08536585365853659,
+      "adverse_rate_pct": 8.536585365853659,
+      "weighted_adverse_burden": 9.0,
+      "war": 0.10975609756097561,
+      "arrivals_by_class": {
+        "critical": 20,
+        "urgent": 27,
+        "standard": 35
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 2,
+        "standard": 5
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.07407407407407407,
+        "standard": 0.14285714285714285
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 7.4074,
+        "standard": 14.2857
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep8_s300048",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300048,
+      "steps": 404,
+      "measured_arrivals": 78,
+      "adverse_events": 3,
+      "adverse_rate": 0.038461538461538464,
+      "adverse_rate_pct": 3.8461538461538463,
+      "weighted_adverse_burden": 3.0,
+      "war": 0.038461538461538464,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 23,
+        "standard": 36
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 3
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.08333333333333333
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 8.3333
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep9_s300049",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300049,
+      "steps": 398,
+      "measured_arrivals": 86,
+      "adverse_events": 9,
+      "adverse_rate": 0.10465116279069768,
+      "adverse_rate_pct": 10.465116279069768,
+      "weighted_adverse_burden": 9.0,
+      "war": 0.10465116279069768,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 26,
+        "standard": 41
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 9
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.21951219512195122
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 21.9512
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep10_s300050",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300050,
+      "steps": 408,
+      "measured_arrivals": 73,
+      "adverse_events": 1,
+      "adverse_rate": 0.0136986301369863,
+      "adverse_rate_pct": 1.36986301369863,
+      "weighted_adverse_burden": 3.0,
+      "war": 0.0410958904109589,
+      "arrivals_by_class": {
+        "critical": 14,
+        "urgent": 18,
+        "standard": 41
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 0
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.07142857142857142,
+        "urgent": 0.0,
+        "standard": 0.0
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 7.1429,
+        "urgent": 0.0,
+        "standard": 0.0
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep1_s300051",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300051,
+      "steps": 401,
+      "measured_arrivals": 116,
+      "adverse_events": 36,
+      "adverse_rate": 0.3103448275862069,
+      "adverse_rate_pct": 31.03448275862069,
+      "weighted_adverse_burden": 40.0,
+      "war": 0.3448275862068966,
+      "arrivals_by_class": {
+        "critical": 14,
+        "urgent": 45,
+        "standard": 57
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 4,
+        "standard": 32
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.08888888888888889,
+        "standard": 0.5614035087719298
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 8.8889,
+        "standard": 56.1404
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep2_s300052",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300052,
+      "steps": 405,
+      "measured_arrivals": 100,
+      "adverse_events": 13,
+      "adverse_rate": 0.13,
+      "adverse_rate_pct": 13.0,
+      "weighted_adverse_burden": 15.0,
+      "war": 0.15,
+      "arrivals_by_class": {
+        "critical": 28,
+        "urgent": 27,
+        "standard": 45
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 12
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.03571428571428571,
+        "urgent": 0.0,
+        "standard": 0.26666666666666666
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.5714,
+        "urgent": 0.0,
+        "standard": 26.6667
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep3_s300053",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300053,
+      "steps": 419,
+      "measured_arrivals": 87,
+      "adverse_events": 12,
+      "adverse_rate": 0.13793103448275862,
+      "adverse_rate_pct": 13.793103448275861,
+      "weighted_adverse_burden": 15.0,
+      "war": 0.1724137931034483,
+      "arrivals_by_class": {
+        "critical": 18,
+        "urgent": 31,
+        "standard": 38
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 3,
+        "standard": 9
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0967741935483871,
+        "standard": 0.23684210526315788
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 9.6774,
+        "standard": 23.6842
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep4_s300054",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300054,
+      "steps": 412,
+      "measured_arrivals": 99,
+      "adverse_events": 3,
+      "adverse_rate": 0.030303030303030304,
+      "adverse_rate_pct": 3.0303030303030303,
+      "weighted_adverse_burden": 6.0,
+      "war": 0.06060606060606061,
+      "arrivals_by_class": {
+        "critical": 26,
+        "urgent": 20,
+        "standard": 53
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 1,
+        "standard": 1
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.038461538461538464,
+        "urgent": 0.05,
+        "standard": 0.018867924528301886
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.8462,
+        "urgent": 5.0,
+        "standard": 1.8868
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep5_s300055",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300055,
+      "steps": 417,
+      "measured_arrivals": 92,
+      "adverse_events": 2,
+      "adverse_rate": 0.021739130434782608,
+      "adverse_rate_pct": 2.1739130434782608,
+      "weighted_adverse_burden": 6.0,
+      "war": 0.06521739130434782,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 28,
+        "standard": 45
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 0,
+        "standard": 0
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.10526315789473684,
+        "urgent": 0.0,
+        "standard": 0.0
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 10.5263,
+        "urgent": 0.0,
+        "standard": 0.0
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep6_s300056",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300056,
+      "steps": 420,
+      "measured_arrivals": 107,
+      "adverse_events": 11,
+      "adverse_rate": 0.102803738317757,
+      "adverse_rate_pct": 10.2803738317757,
+      "weighted_adverse_burden": 15.0,
+      "war": 0.14018691588785046,
+      "arrivals_by_class": {
+        "critical": 27,
+        "urgent": 28,
+        "standard": 52
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 2,
+        "standard": 8
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.037037037037037035,
+        "urgent": 0.07142857142857142,
+        "standard": 0.15384615384615385
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.7037,
+        "urgent": 7.1429,
+        "standard": 15.3846
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep7_s300057",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300057,
+      "steps": 414,
+      "measured_arrivals": 97,
+      "adverse_events": 13,
+      "adverse_rate": 0.13402061855670103,
+      "adverse_rate_pct": 13.402061855670103,
+      "weighted_adverse_burden": 18.0,
+      "war": 0.18556701030927836,
+      "arrivals_by_class": {
+        "critical": 18,
+        "urgent": 36,
+        "standard": 43
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 3,
+        "standard": 9
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.05555555555555555,
+        "urgent": 0.08333333333333333,
+        "standard": 0.20930232558139536
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.5556,
+        "urgent": 8.3333,
+        "standard": 20.9302
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep8_s300058",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300058,
+      "steps": 422,
+      "measured_arrivals": 87,
+      "adverse_events": 2,
+      "adverse_rate": 0.022988505747126436,
+      "adverse_rate_pct": 2.2988505747126435,
+      "weighted_adverse_burden": 4.0,
+      "war": 0.04597701149425287,
+      "arrivals_by_class": {
+        "critical": 17,
+        "urgent": 28,
+        "standard": 42
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 1
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.058823529411764705,
+        "urgent": 0.0,
+        "standard": 0.023809523809523808
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.8824,
+        "urgent": 0.0,
+        "standard": 2.381
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep9_s300059",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300059,
+      "steps": 422,
+      "measured_arrivals": 100,
+      "adverse_events": 4,
+      "adverse_rate": 0.04,
+      "adverse_rate_pct": 4.0,
+      "weighted_adverse_burden": 5.0,
+      "war": 0.05,
+      "arrivals_by_class": {
+        "critical": 13,
+        "urgent": 28,
+        "standard": 59
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 3
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.03571428571428571,
+        "standard": 0.05084745762711865
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 3.5714,
+        "standard": 5.0847
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep10_s300060",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300060,
+      "steps": 421,
+      "measured_arrivals": 90,
+      "adverse_events": 9,
+      "adverse_rate": 0.1,
+      "adverse_rate_pct": 10.0,
+      "weighted_adverse_burden": 12.0,
+      "war": 0.13333333333333333,
+      "arrivals_by_class": {
+        "critical": 18,
+        "urgent": 28,
+        "standard": 44
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 1,
+        "standard": 7
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.05555555555555555,
+        "urgent": 0.03571428571428571,
+        "standard": 0.1590909090909091
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.5556,
+        "urgent": 3.5714,
+        "standard": 15.9091
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep1_s300061",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300061,
+      "steps": 406,
+      "measured_arrivals": 100,
+      "adverse_events": 7,
+      "adverse_rate": 0.07,
+      "adverse_rate_pct": 7.000000000000001,
+      "weighted_adverse_burden": 9.0,
+      "war": 0.09,
+      "arrivals_by_class": {
+        "critical": 23,
+        "urgent": 28,
+        "standard": 49
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 2,
+        "standard": 5
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.07142857142857142,
+        "standard": 0.10204081632653061
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 7.1429,
+        "standard": 10.2041
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep2_s300062",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300062,
+      "steps": 412,
+      "measured_arrivals": 90,
+      "adverse_events": 9,
+      "adverse_rate": 0.1,
+      "adverse_rate_pct": 10.0,
+      "weighted_adverse_burden": 10.0,
+      "war": 0.1111111111111111,
+      "arrivals_by_class": {
+        "critical": 23,
+        "urgent": 21,
+        "standard": 46
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 8
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.047619047619047616,
+        "standard": 0.17391304347826086
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 4.7619,
+        "standard": 17.3913
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep3_s300063",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300063,
+      "steps": 394,
+      "measured_arrivals": 106,
+      "adverse_events": 37,
+      "adverse_rate": 0.3490566037735849,
+      "adverse_rate_pct": 34.90566037735849,
+      "weighted_adverse_burden": 54.0,
+      "war": 0.5094339622641509,
+      "arrivals_by_class": {
+        "critical": 27,
+        "urgent": 38,
+        "standard": 41
+      },
+      "adverse_by_class": {
+        "critical": 4,
+        "urgent": 9,
+        "standard": 24
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.14814814814814814,
+        "urgent": 0.23684210526315788,
+        "standard": 0.5853658536585366
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 14.8148,
+        "urgent": 23.6842,
+        "standard": 58.5366
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep4_s300064",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300064,
+      "steps": 411,
+      "measured_arrivals": 100,
+      "adverse_events": 11,
+      "adverse_rate": 0.11,
+      "adverse_rate_pct": 11.0,
+      "weighted_adverse_burden": 15.0,
+      "war": 0.15,
+      "arrivals_by_class": {
+        "critical": 22,
+        "urgent": 34,
+        "standard": 44
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 2,
+        "standard": 8
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.045454545454545456,
+        "urgent": 0.058823529411764705,
+        "standard": 0.18181818181818182
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.5455,
+        "urgent": 5.8824,
+        "standard": 18.1818
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep5_s300065",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300065,
+      "steps": 426,
+      "measured_arrivals": 88,
+      "adverse_events": 1,
+      "adverse_rate": 0.011363636363636364,
+      "adverse_rate_pct": 1.1363636363636365,
+      "weighted_adverse_burden": 1.0,
+      "war": 0.011363636363636364,
+      "arrivals_by_class": {
+        "critical": 15,
+        "urgent": 28,
+        "standard": 45
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 1
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.022222222222222223
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 2.2222
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep6_s300066",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300066,
+      "steps": 401,
+      "measured_arrivals": 93,
+      "adverse_events": 18,
+      "adverse_rate": 0.1935483870967742,
+      "adverse_rate_pct": 19.35483870967742,
+      "weighted_adverse_burden": 19.0,
+      "war": 0.20430107526881722,
+      "arrivals_by_class": {
+        "critical": 20,
+        "urgent": 31,
+        "standard": 42
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 17
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.03225806451612903,
+        "standard": 0.40476190476190477
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 3.2258,
+        "standard": 40.4762
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep7_s300067",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300067,
+      "steps": 394,
+      "measured_arrivals": 87,
+      "adverse_events": 11,
+      "adverse_rate": 0.12643678160919541,
+      "adverse_rate_pct": 12.643678160919542,
+      "weighted_adverse_burden": 13.0,
+      "war": 0.14942528735632185,
+      "arrivals_by_class": {
+        "critical": 23,
+        "urgent": 19,
+        "standard": 45
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 10
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.043478260869565216,
+        "urgent": 0.0,
+        "standard": 0.2222222222222222
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.3478,
+        "urgent": 0.0,
+        "standard": 22.2222
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep8_s300068",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300068,
+      "steps": 411,
+      "measured_arrivals": 109,
+      "adverse_events": 19,
+      "adverse_rate": 0.1743119266055046,
+      "adverse_rate_pct": 17.431192660550458,
+      "weighted_adverse_burden": 19.0,
+      "war": 0.1743119266055046,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 30,
+        "standard": 60
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 19
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.31666666666666665
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 31.6667
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep9_s300069",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300069,
+      "steps": 406,
+      "measured_arrivals": 91,
+      "adverse_events": 16,
+      "adverse_rate": 0.17582417582417584,
+      "adverse_rate_pct": 17.582417582417584,
+      "weighted_adverse_burden": 18.0,
+      "war": 0.1978021978021978,
+      "arrivals_by_class": {
+        "critical": 16,
+        "urgent": 24,
+        "standard": 51
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 15
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0625,
+        "urgent": 0.0,
+        "standard": 0.29411764705882354
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 6.25,
+        "urgent": 0.0,
+        "standard": 29.4118
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep10_s300070",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300070,
+      "steps": 425,
+      "measured_arrivals": 99,
+      "adverse_events": 3,
+      "adverse_rate": 0.030303030303030304,
+      "adverse_rate_pct": 3.0303030303030303,
+      "weighted_adverse_burden": 5.0,
+      "war": 0.050505050505050504,
+      "arrivals_by_class": {
+        "critical": 26,
+        "urgent": 26,
+        "standard": 47
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 2
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.038461538461538464,
+        "urgent": 0.0,
+        "standard": 0.0425531914893617
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.8462,
+        "urgent": 0.0,
+        "standard": 4.2553
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep1_s300071",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300071,
+      "steps": 404,
+      "measured_arrivals": 126,
+      "adverse_events": 28,
+      "adverse_rate": 0.2222222222222222,
+      "adverse_rate_pct": 22.22222222222222,
+      "weighted_adverse_burden": 36.0,
+      "war": 0.2857142857142857,
+      "arrivals_by_class": {
+        "critical": 24,
+        "urgent": 38,
+        "standard": 64
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 4,
+        "standard": 22
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.08333333333333333,
+        "urgent": 0.10526315789473684,
+        "standard": 0.34375
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 8.3333,
+        "urgent": 10.5263,
+        "standard": 34.375
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep2_s300072",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300072,
+      "steps": 402,
+      "measured_arrivals": 115,
+      "adverse_events": 30,
+      "adverse_rate": 0.2608695652173913,
+      "adverse_rate_pct": 26.08695652173913,
+      "weighted_adverse_burden": 36.0,
+      "war": 0.3130434782608696,
+      "arrivals_by_class": {
+        "critical": 22,
+        "urgent": 33,
+        "standard": 60
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 2,
+        "standard": 26
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.09090909090909091,
+        "urgent": 0.06060606060606061,
+        "standard": 0.43333333333333335
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 9.0909,
+        "urgent": 6.0606,
+        "standard": 43.3333
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep3_s300073",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300073,
+      "steps": 395,
+      "measured_arrivals": 96,
+      "adverse_events": 24,
+      "adverse_rate": 0.25,
+      "adverse_rate_pct": 25.0,
+      "weighted_adverse_burden": 31.0,
+      "war": 0.3229166666666667,
+      "arrivals_by_class": {
+        "critical": 24,
+        "urgent": 32,
+        "standard": 40
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 3,
+        "standard": 19
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.08333333333333333,
+        "urgent": 0.09375,
+        "standard": 0.475
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 8.3333,
+        "urgent": 9.375,
+        "standard": 47.5
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep4_s300074",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300074,
+      "steps": 419,
+      "measured_arrivals": 105,
+      "adverse_events": 16,
+      "adverse_rate": 0.1523809523809524,
+      "adverse_rate_pct": 15.238095238095239,
+      "weighted_adverse_burden": 17.0,
+      "war": 0.1619047619047619,
+      "arrivals_by_class": {
+        "critical": 12,
+        "urgent": 28,
+        "standard": 65
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 15
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.03571428571428571,
+        "standard": 0.23076923076923078
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 3.5714,
+        "standard": 23.0769
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep5_s300075",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300075,
+      "steps": 402,
+      "measured_arrivals": 111,
+      "adverse_events": 28,
+      "adverse_rate": 0.25225225225225223,
+      "adverse_rate_pct": 25.225225225225223,
+      "weighted_adverse_burden": 36.0,
+      "war": 0.32432432432432434,
+      "arrivals_by_class": {
+        "critical": 24,
+        "urgent": 43,
+        "standard": 44
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 4,
+        "standard": 22
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.08333333333333333,
+        "urgent": 0.09302325581395349,
+        "standard": 0.5
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 8.3333,
+        "urgent": 9.3023,
+        "standard": 50.0
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep6_s300076",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300076,
+      "steps": 405,
+      "measured_arrivals": 100,
+      "adverse_events": 18,
+      "adverse_rate": 0.18,
+      "adverse_rate_pct": 18.0,
+      "weighted_adverse_burden": 20.0,
+      "war": 0.2,
+      "arrivals_by_class": {
+        "critical": 20,
+        "urgent": 28,
+        "standard": 52
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 17
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.05,
+        "urgent": 0.0,
+        "standard": 0.3269230769230769
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.0,
+        "urgent": 0.0,
+        "standard": 32.6923
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep7_s300077",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300077,
+      "steps": 399,
+      "measured_arrivals": 113,
+      "adverse_events": 25,
+      "adverse_rate": 0.22123893805309736,
+      "adverse_rate_pct": 22.123893805309734,
+      "weighted_adverse_burden": 28.0,
+      "war": 0.24778761061946902,
+      "arrivals_by_class": {
+        "critical": 33,
+        "urgent": 28,
+        "standard": 52
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 1,
+        "standard": 23
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.030303030303030304,
+        "urgent": 0.03571428571428571,
+        "standard": 0.4423076923076923
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.0303,
+        "urgent": 3.5714,
+        "standard": 44.2308
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep8_s300078",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300078,
+      "steps": 403,
+      "measured_arrivals": 118,
+      "adverse_events": 33,
+      "adverse_rate": 0.2796610169491525,
+      "adverse_rate_pct": 27.966101694915253,
+      "weighted_adverse_burden": 38.0,
+      "war": 0.3220338983050847,
+      "arrivals_by_class": {
+        "critical": 22,
+        "urgent": 40,
+        "standard": 56
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 5,
+        "standard": 28
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.125,
+        "standard": 0.5
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 12.5,
+        "standard": 50.0
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep9_s300079",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300079,
+      "steps": 425,
+      "measured_arrivals": 85,
+      "adverse_events": 1,
+      "adverse_rate": 0.011764705882352941,
+      "adverse_rate_pct": 1.1764705882352942,
+      "weighted_adverse_burden": 1.0,
+      "war": 0.011764705882352941,
+      "arrivals_by_class": {
+        "critical": 9,
+        "urgent": 32,
+        "standard": 44
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 1
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.022727272727272728
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 2.2727
+      }
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep10_s300080",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300080,
+      "steps": 418,
+      "measured_arrivals": 103,
+      "adverse_events": 10,
+      "adverse_rate": 0.0970873786407767,
+      "adverse_rate_pct": 9.70873786407767,
+      "weighted_adverse_burden": 13.0,
+      "war": 0.1262135922330097,
+      "arrivals_by_class": {
+        "critical": 21,
+        "urgent": 30,
+        "standard": 52
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 1,
+        "standard": 8
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.047619047619047616,
+        "urgent": 0.03333333333333333,
+        "standard": 0.15384615384615385
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.7619,
+        "urgent": 3.3333,
+        "standard": 15.3846
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep1_s300081",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300081,
+      "steps": 426,
+      "measured_arrivals": 101,
+      "adverse_events": 4,
+      "adverse_rate": 0.039603960396039604,
+      "adverse_rate_pct": 3.9603960396039604,
+      "weighted_adverse_burden": 5.0,
+      "war": 0.04950495049504951,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 32,
+        "standard": 50
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 3
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.03125,
+        "standard": 0.06
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 3.125,
+        "standard": 6.0
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep2_s300082",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300082,
+      "steps": 430,
+      "measured_arrivals": 98,
+      "adverse_events": 2,
+      "adverse_rate": 0.02040816326530612,
+      "adverse_rate_pct": 2.0408163265306123,
+      "weighted_adverse_burden": 3.0,
+      "war": 0.030612244897959183,
+      "arrivals_by_class": {
+        "critical": 23,
+        "urgent": 33,
+        "standard": 42
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 1
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.030303030303030304,
+        "standard": 0.023809523809523808
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 3.0303,
+        "standard": 2.381
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep3_s300083",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300083,
+      "steps": 419,
+      "measured_arrivals": 92,
+      "adverse_events": 14,
+      "adverse_rate": 0.15217391304347827,
+      "adverse_rate_pct": 15.217391304347828,
+      "weighted_adverse_burden": 22.0,
+      "war": 0.2391304347826087,
+      "arrivals_by_class": {
+        "critical": 24,
+        "urgent": 28,
+        "standard": 40
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 6,
+        "standard": 7
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.041666666666666664,
+        "urgent": 0.21428571428571427,
+        "standard": 0.175
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.1667,
+        "urgent": 21.4286,
+        "standard": 17.5
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep4_s300084",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300084,
+      "steps": 430,
+      "measured_arrivals": 104,
+      "adverse_events": 5,
+      "adverse_rate": 0.04807692307692308,
+      "adverse_rate_pct": 4.807692307692308,
+      "weighted_adverse_burden": 7.0,
+      "war": 0.0673076923076923,
+      "arrivals_by_class": {
+        "critical": 26,
+        "urgent": 33,
+        "standard": 45
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 4
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.038461538461538464,
+        "urgent": 0.0,
+        "standard": 0.08888888888888889
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.8462,
+        "urgent": 0.0,
+        "standard": 8.8889
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep5_s300085",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300085,
+      "steps": 427,
+      "measured_arrivals": 111,
+      "adverse_events": 4,
+      "adverse_rate": 0.036036036036036036,
+      "adverse_rate_pct": 3.6036036036036037,
+      "weighted_adverse_burden": 7.0,
+      "war": 0.06306306306306306,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 33,
+        "standard": 59
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 1,
+        "standard": 2
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.05263157894736842,
+        "urgent": 0.030303030303030304,
+        "standard": 0.03389830508474576
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.2632,
+        "urgent": 3.0303,
+        "standard": 3.3898
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep6_s300086",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300086,
+      "steps": 419,
+      "measured_arrivals": 96,
+      "adverse_events": 5,
+      "adverse_rate": 0.052083333333333336,
+      "adverse_rate_pct": 5.208333333333334,
+      "weighted_adverse_burden": 8.0,
+      "war": 0.08333333333333333,
+      "arrivals_by_class": {
+        "critical": 21,
+        "urgent": 32,
+        "standard": 43
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 3,
+        "standard": 2
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.09375,
+        "standard": 0.046511627906976744
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 9.375,
+        "standard": 4.6512
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep7_s300087",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300087,
+      "steps": 416,
+      "measured_arrivals": 92,
+      "adverse_events": 7,
+      "adverse_rate": 0.07608695652173914,
+      "adverse_rate_pct": 7.608695652173914,
+      "weighted_adverse_burden": 8.0,
+      "war": 0.08695652173913043,
+      "arrivals_by_class": {
+        "critical": 25,
+        "urgent": 26,
+        "standard": 41
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 6
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.038461538461538464,
+        "standard": 0.14634146341463414
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 3.8462,
+        "standard": 14.6341
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep8_s300088",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300088,
+      "steps": 433,
+      "measured_arrivals": 99,
+      "adverse_events": 11,
+      "adverse_rate": 0.1111111111111111,
+      "adverse_rate_pct": 11.11111111111111,
+      "weighted_adverse_burden": 15.0,
+      "war": 0.15151515151515152,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 34,
+        "standard": 46
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 0,
+        "standard": 9
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.10526315789473684,
+        "urgent": 0.0,
+        "standard": 0.1956521739130435
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 10.5263,
+        "urgent": 0.0,
+        "standard": 19.5652
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep9_s300089",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300089,
+      "steps": 424,
+      "measured_arrivals": 104,
+      "adverse_events": 6,
+      "adverse_rate": 0.057692307692307696,
+      "adverse_rate_pct": 5.769230769230769,
+      "weighted_adverse_burden": 12.0,
+      "war": 0.11538461538461539,
+      "arrivals_by_class": {
+        "critical": 23,
+        "urgent": 35,
+        "standard": 46
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 2,
+        "standard": 2
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.08695652173913043,
+        "urgent": 0.05714285714285714,
+        "standard": 0.043478260869565216
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 8.6957,
+        "urgent": 5.7143,
+        "standard": 4.3478
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep10_s300090",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300090,
+      "steps": 440,
+      "measured_arrivals": 97,
+      "adverse_events": 1,
+      "adverse_rate": 0.010309278350515464,
+      "adverse_rate_pct": 1.0309278350515463,
+      "weighted_adverse_burden": 1.0,
+      "war": 0.010309278350515464,
+      "arrivals_by_class": {
+        "critical": 21,
+        "urgent": 26,
+        "standard": 50
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 1
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.02
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 2.0
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep1_s300091",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300091,
+      "steps": 431,
+      "measured_arrivals": 99,
+      "adverse_events": 7,
+      "adverse_rate": 0.0707070707070707,
+      "adverse_rate_pct": 7.07070707070707,
+      "weighted_adverse_burden": 14.0,
+      "war": 0.1414141414141414,
+      "arrivals_by_class": {
+        "critical": 16,
+        "urgent": 38,
+        "standard": 45
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 3,
+        "standard": 2
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.125,
+        "urgent": 0.07894736842105263,
+        "standard": 0.044444444444444446
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 12.5,
+        "urgent": 7.8947,
+        "standard": 4.4444
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep2_s300092",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300092,
+      "steps": 418,
+      "measured_arrivals": 125,
+      "adverse_events": 17,
+      "adverse_rate": 0.136,
+      "adverse_rate_pct": 13.600000000000001,
+      "weighted_adverse_burden": 25.0,
+      "war": 0.2,
+      "arrivals_by_class": {
+        "critical": 24,
+        "urgent": 49,
+        "standard": 52
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 4,
+        "standard": 11
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.08333333333333333,
+        "urgent": 0.08163265306122448,
+        "standard": 0.21153846153846154
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 8.3333,
+        "urgent": 8.1633,
+        "standard": 21.1538
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep3_s300093",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300093,
+      "steps": 432,
+      "measured_arrivals": 93,
+      "adverse_events": 7,
+      "adverse_rate": 0.07526881720430108,
+      "adverse_rate_pct": 7.526881720430108,
+      "weighted_adverse_burden": 7.0,
+      "war": 0.07526881720430108,
+      "arrivals_by_class": {
+        "critical": 18,
+        "urgent": 26,
+        "standard": 49
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 7
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.14285714285714285
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 14.2857
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep4_s300094",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300094,
+      "steps": 419,
+      "measured_arrivals": 114,
+      "adverse_events": 19,
+      "adverse_rate": 0.16666666666666666,
+      "adverse_rate_pct": 16.666666666666664,
+      "weighted_adverse_burden": 22.0,
+      "war": 0.19298245614035087,
+      "arrivals_by_class": {
+        "critical": 20,
+        "urgent": 33,
+        "standard": 61
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 3,
+        "standard": 16
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.09090909090909091,
+        "standard": 0.26229508196721313
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 9.0909,
+        "standard": 26.2295
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep5_s300095",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300095,
+      "steps": 415,
+      "measured_arrivals": 110,
+      "adverse_events": 6,
+      "adverse_rate": 0.05454545454545454,
+      "adverse_rate_pct": 5.454545454545454,
+      "weighted_adverse_burden": 6.0,
+      "war": 0.05454545454545454,
+      "arrivals_by_class": {
+        "critical": 24,
+        "urgent": 34,
+        "standard": 52
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 6
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.11538461538461539
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 11.5385
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep6_s300096",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300096,
+      "steps": 423,
+      "measured_arrivals": 117,
+      "adverse_events": 13,
+      "adverse_rate": 0.1111111111111111,
+      "adverse_rate_pct": 11.11111111111111,
+      "weighted_adverse_burden": 18.0,
+      "war": 0.15384615384615385,
+      "arrivals_by_class": {
+        "critical": 23,
+        "urgent": 39,
+        "standard": 55
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 3,
+        "standard": 9
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.043478260869565216,
+        "urgent": 0.07692307692307693,
+        "standard": 0.16363636363636364
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.3478,
+        "urgent": 7.6923,
+        "standard": 16.3636
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep7_s300097",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300097,
+      "steps": 419,
+      "measured_arrivals": 83,
+      "adverse_events": 2,
+      "adverse_rate": 0.024096385542168676,
+      "adverse_rate_pct": 2.4096385542168677,
+      "weighted_adverse_burden": 2.0,
+      "war": 0.024096385542168676,
+      "arrivals_by_class": {
+        "critical": 13,
+        "urgent": 27,
+        "standard": 43
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 2
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.046511627906976744
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 4.6512
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep8_s300098",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300098,
+      "steps": 435,
+      "measured_arrivals": 108,
+      "adverse_events": 12,
+      "adverse_rate": 0.1111111111111111,
+      "adverse_rate_pct": 11.11111111111111,
+      "weighted_adverse_burden": 13.0,
+      "war": 0.12037037037037036,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 32,
+        "standard": 57
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 11
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.03125,
+        "standard": 0.19298245614035087
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 3.125,
+        "standard": 19.2982
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep9_s300099",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300099,
+      "steps": 435,
+      "measured_arrivals": 97,
+      "adverse_events": 8,
+      "adverse_rate": 0.08247422680412371,
+      "adverse_rate_pct": 8.24742268041237,
+      "weighted_adverse_burden": 8.0,
+      "war": 0.08247422680412371,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 31,
+        "standard": 47
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 8
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.1702127659574468
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 17.0213
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep10_s300100",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300100,
+      "steps": 437,
+      "measured_arrivals": 109,
+      "adverse_events": 8,
+      "adverse_rate": 0.07339449541284404,
+      "adverse_rate_pct": 7.339449541284404,
+      "weighted_adverse_burden": 10.0,
+      "war": 0.09174311926605505,
+      "arrivals_by_class": {
+        "critical": 17,
+        "urgent": 37,
+        "standard": 55
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 7
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.058823529411764705,
+        "urgent": 0.0,
+        "standard": 0.12727272727272726
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.8824,
+        "urgent": 0.0,
+        "standard": 12.7273
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep1_s300101",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300101,
+      "steps": 430,
+      "measured_arrivals": 134,
+      "adverse_events": 27,
+      "adverse_rate": 0.20149253731343283,
+      "adverse_rate_pct": 20.149253731343283,
+      "weighted_adverse_burden": 31.0,
+      "war": 0.23134328358208955,
+      "arrivals_by_class": {
+        "critical": 19,
+        "urgent": 47,
+        "standard": 68
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 2,
+        "standard": 24
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.05263157894736842,
+        "urgent": 0.0425531914893617,
+        "standard": 0.35294117647058826
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.2632,
+        "urgent": 4.2553,
+        "standard": 35.2941
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep2_s300102",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300102,
+      "steps": 425,
+      "measured_arrivals": 120,
+      "adverse_events": 28,
+      "adverse_rate": 0.23333333333333334,
+      "adverse_rate_pct": 23.333333333333332,
+      "weighted_adverse_burden": 30.0,
+      "war": 0.25,
+      "arrivals_by_class": {
+        "critical": 25,
+        "urgent": 33,
+        "standard": 62
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 2,
+        "standard": 26
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.06060606060606061,
+        "standard": 0.41935483870967744
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 6.0606,
+        "standard": 41.9355
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep3_s300103",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300103,
+      "steps": 448,
+      "measured_arrivals": 127,
+      "adverse_events": 20,
+      "adverse_rate": 0.15748031496062992,
+      "adverse_rate_pct": 15.748031496062993,
+      "weighted_adverse_burden": 21.0,
+      "war": 0.16535433070866143,
+      "arrivals_by_class": {
+        "critical": 16,
+        "urgent": 34,
+        "standard": 77
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 19
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.029411764705882353,
+        "standard": 0.24675324675324675
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 2.9412,
+        "standard": 24.6753
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep4_s300104",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300104,
+      "steps": 444,
+      "measured_arrivals": 121,
+      "adverse_events": 7,
+      "adverse_rate": 0.05785123966942149,
+      "adverse_rate_pct": 5.785123966942149,
+      "weighted_adverse_burden": 7.0,
+      "war": 0.05785123966942149,
+      "arrivals_by_class": {
+        "critical": 23,
+        "urgent": 36,
+        "standard": 62
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 0,
+        "standard": 7
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 0.11290322580645161
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 0.0,
+        "standard": 11.2903
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep5_s300105",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300105,
+      "steps": 440,
+      "measured_arrivals": 119,
+      "adverse_events": 12,
+      "adverse_rate": 0.10084033613445378,
+      "adverse_rate_pct": 10.084033613445378,
+      "weighted_adverse_burden": 13.0,
+      "war": 0.1092436974789916,
+      "arrivals_by_class": {
+        "critical": 20,
+        "urgent": 30,
+        "standard": 69
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 11
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.03333333333333333,
+        "standard": 0.15942028985507245
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 3.3333,
+        "standard": 15.942
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep6_s300106",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300106,
+      "steps": 425,
+      "measured_arrivals": 116,
+      "adverse_events": 24,
+      "adverse_rate": 0.20689655172413793,
+      "adverse_rate_pct": 20.689655172413794,
+      "weighted_adverse_burden": 26.0,
+      "war": 0.22413793103448276,
+      "arrivals_by_class": {
+        "critical": 20,
+        "urgent": 33,
+        "standard": 63
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 23
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.05,
+        "urgent": 0.0,
+        "standard": 0.36507936507936506
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.0,
+        "urgent": 0.0,
+        "standard": 36.5079
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep7_s300107",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300107,
+      "steps": 405,
+      "measured_arrivals": 113,
+      "adverse_events": 25,
+      "adverse_rate": 0.22123893805309736,
+      "adverse_rate_pct": 22.123893805309734,
+      "weighted_adverse_burden": 27.0,
+      "war": 0.23893805309734514,
+      "arrivals_by_class": {
+        "critical": 21,
+        "urgent": 43,
+        "standard": 49
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 2,
+        "standard": 23
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.046511627906976744,
+        "standard": 0.46938775510204084
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 4.6512,
+        "standard": 46.9388
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep8_s300108",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300108,
+      "steps": 435,
+      "measured_arrivals": 116,
+      "adverse_events": 16,
+      "adverse_rate": 0.13793103448275862,
+      "adverse_rate_pct": 13.793103448275861,
+      "weighted_adverse_burden": 21.0,
+      "war": 0.1810344827586207,
+      "arrivals_by_class": {
+        "critical": 20,
+        "urgent": 35,
+        "standard": 61
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 1,
+        "standard": 13
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.1,
+        "urgent": 0.02857142857142857,
+        "standard": 0.21311475409836064
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 10.0,
+        "urgent": 2.8571,
+        "standard": 21.3115
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep9_s300109",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300109,
+      "steps": 406,
+      "measured_arrivals": 114,
+      "adverse_events": 20,
+      "adverse_rate": 0.17543859649122806,
+      "adverse_rate_pct": 17.543859649122805,
+      "weighted_adverse_burden": 24.0,
+      "war": 0.21052631578947367,
+      "arrivals_by_class": {
+        "critical": 25,
+        "urgent": 33,
+        "standard": 56
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 0,
+        "standard": 18
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.08,
+        "urgent": 0.0,
+        "standard": 0.32142857142857145
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 8.0,
+        "urgent": 0.0,
+        "standard": 32.1429
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep10_s300110",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300110,
+      "steps": 425,
+      "measured_arrivals": 119,
+      "adverse_events": 20,
+      "adverse_rate": 0.16806722689075632,
+      "adverse_rate_pct": 16.80672268907563,
+      "weighted_adverse_burden": 22.0,
+      "war": 0.18487394957983194,
+      "arrivals_by_class": {
+        "critical": 26,
+        "urgent": 26,
+        "standard": 67
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 19
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.038461538461538464,
+        "urgent": 0.0,
+        "standard": 0.2835820895522388
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.8462,
+        "urgent": 0.0,
+        "standard": 28.3582
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep1_s300111",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300111,
+      "steps": 417,
+      "measured_arrivals": 121,
+      "adverse_events": 18,
+      "adverse_rate": 0.1487603305785124,
+      "adverse_rate_pct": 14.87603305785124,
+      "weighted_adverse_burden": 20.0,
+      "war": 0.1652892561983471,
+      "arrivals_by_class": {
+        "critical": 15,
+        "urgent": 42,
+        "standard": 64
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 0,
+        "standard": 17
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.06666666666666667,
+        "urgent": 0.0,
+        "standard": 0.265625
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 6.6667,
+        "urgent": 0.0,
+        "standard": 26.5625
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep2_s300112",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300112,
+      "steps": 401,
+      "measured_arrivals": 123,
+      "adverse_events": 41,
+      "adverse_rate": 0.3333333333333333,
+      "adverse_rate_pct": 33.33333333333333,
+      "weighted_adverse_burden": 52.0,
+      "war": 0.42276422764227645,
+      "arrivals_by_class": {
+        "critical": 24,
+        "urgent": 45,
+        "standard": 54
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 9,
+        "standard": 31
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.041666666666666664,
+        "urgent": 0.2,
+        "standard": 0.5740740740740741
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 4.1667,
+        "urgent": 20.0,
+        "standard": 57.4074
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep3_s300113",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300113,
+      "steps": 423,
+      "measured_arrivals": 120,
+      "adverse_events": 24,
+      "adverse_rate": 0.2,
+      "adverse_rate_pct": 20.0,
+      "weighted_adverse_burden": 29.0,
+      "war": 0.24166666666666667,
+      "arrivals_by_class": {
+        "critical": 22,
+        "urgent": 42,
+        "standard": 56
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 1,
+        "standard": 21
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.09090909090909091,
+        "urgent": 0.023809523809523808,
+        "standard": 0.375
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 9.0909,
+        "urgent": 2.381,
+        "standard": 37.5
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep4_s300114",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300114,
+      "steps": 416,
+      "measured_arrivals": 126,
+      "adverse_events": 24,
+      "adverse_rate": 0.19047619047619047,
+      "adverse_rate_pct": 19.047619047619047,
+      "weighted_adverse_burden": 27.0,
+      "war": 0.21428571428571427,
+      "arrivals_by_class": {
+        "critical": 26,
+        "urgent": 44,
+        "standard": 56
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 1,
+        "standard": 22
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.038461538461538464,
+        "urgent": 0.022727272727272728,
+        "standard": 0.39285714285714285
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.8462,
+        "urgent": 2.2727,
+        "standard": 39.2857
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep5_s300115",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300115,
+      "steps": 411,
+      "measured_arrivals": 159,
+      "adverse_events": 50,
+      "adverse_rate": 0.31446540880503143,
+      "adverse_rate_pct": 31.446540880503143,
+      "weighted_adverse_burden": 59.0,
+      "war": 0.3710691823899371,
+      "arrivals_by_class": {
+        "critical": 31,
+        "urgent": 49,
+        "standard": 79
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 7,
+        "standard": 42
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.03225806451612903,
+        "urgent": 0.14285714285714285,
+        "standard": 0.5316455696202531
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 3.2258,
+        "urgent": 14.2857,
+        "standard": 53.1646
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep6_s300116",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300116,
+      "steps": 426,
+      "measured_arrivals": 135,
+      "adverse_events": 20,
+      "adverse_rate": 0.14814814814814814,
+      "adverse_rate_pct": 14.814814814814813,
+      "weighted_adverse_burden": 23.0,
+      "war": 0.17037037037037037,
+      "arrivals_by_class": {
+        "critical": 24,
+        "urgent": 32,
+        "standard": 79
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 3,
+        "standard": 17
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.09375,
+        "standard": 0.21518987341772153
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 9.375,
+        "standard": 21.519
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep7_s300117",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300117,
+      "steps": 412,
+      "measured_arrivals": 120,
+      "adverse_events": 29,
+      "adverse_rate": 0.24166666666666667,
+      "adverse_rate_pct": 24.166666666666668,
+      "weighted_adverse_burden": 38.0,
+      "war": 0.31666666666666665,
+      "arrivals_by_class": {
+        "critical": 23,
+        "urgent": 42,
+        "standard": 55
+      },
+      "adverse_by_class": {
+        "critical": 2,
+        "urgent": 5,
+        "standard": 22
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.08695652173913043,
+        "urgent": 0.11904761904761904,
+        "standard": 0.4
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 8.6957,
+        "urgent": 11.9048,
+        "standard": 40.0
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep8_s300118",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300118,
+      "steps": 439,
+      "measured_arrivals": 115,
+      "adverse_events": 9,
+      "adverse_rate": 0.0782608695652174,
+      "adverse_rate_pct": 7.82608695652174,
+      "weighted_adverse_burden": 10.0,
+      "war": 0.08695652173913043,
+      "arrivals_by_class": {
+        "critical": 20,
+        "urgent": 39,
+        "standard": 56
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 1,
+        "standard": 8
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.02564102564102564,
+        "standard": 0.14285714285714285
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 2.5641,
+        "standard": 14.2857
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep9_s300119",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300119,
+      "steps": 420,
+      "measured_arrivals": 134,
+      "adverse_events": 29,
+      "adverse_rate": 0.21641791044776118,
+      "adverse_rate_pct": 21.641791044776117,
+      "weighted_adverse_burden": 33.0,
+      "war": 0.2462686567164179,
+      "arrivals_by_class": {
+        "critical": 20,
+        "urgent": 46,
+        "standard": 68
+      },
+      "adverse_by_class": {
+        "critical": 1,
+        "urgent": 2,
+        "standard": 26
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.05,
+        "urgent": 0.043478260869565216,
+        "standard": 0.38235294117647056
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 5.0,
+        "urgent": 4.3478,
+        "standard": 38.2353
+      }
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep10_s300120",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300120,
+      "steps": 439,
+      "measured_arrivals": 128,
+      "adverse_events": 15,
+      "adverse_rate": 0.1171875,
+      "adverse_rate_pct": 11.71875,
+      "weighted_adverse_burden": 21.0,
+      "war": 0.1640625,
+      "arrivals_by_class": {
+        "critical": 23,
+        "urgent": 48,
+        "standard": 57
+      },
+      "adverse_by_class": {
+        "critical": 0,
+        "urgent": 6,
+        "standard": 9
+      },
+      "per_class_adverse_rates": {
+        "critical": 0.0,
+        "urgent": 0.125,
+        "standard": 0.15789473684210525
+      },
+      "per_class_adverse_rates_pct": {
+        "critical": 0.0,
+        "urgent": 12.5,
+        "standard": 15.7895
+      }
+    }
+  ]
+}

@@ -71,6 +71,8 @@ def train_dqn(
     ensure_freeze_gate(
         freeze_record_path=train_cfg.freeze_record_path,
         allow_unfrozen=train_cfg.allow_unfrozen,
+        is_smoke_test=(train_cfg.num_episodes <= 20),
+        calibration_report_path=train_cfg.calibration_report_path,
     )
 
     cfg = dqn_cfg or DQNConfig(seed=train_cfg.training_run_seed)

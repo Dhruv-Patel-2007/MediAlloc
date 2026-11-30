@@ -19,7 +19,11 @@ import numpy as np
 import pytest
 
 from medialloc import make_env
-from medialloc.config_loader import load_environment_config, load_scenarios_config
+from medialloc.config_loader import (
+    EnvironmentConfig,
+    load_environment_config,
+    load_scenarios_config,
+)
 from medialloc.evaluation import calibrate as cal_mod
 from medialloc.evaluation.calibrate import (
     CalibrationGateError,
@@ -38,6 +42,86 @@ from medialloc.evaluation.calibrate import (
     write_freeze_record,
 )
 from medialloc.training._common import collect_calibration_seeds, export_training_seed_inventory
+
+
+_TEST_INITIAL_P0_K: dict[str, float] = {
+    "critical": 0.020,
+    "urgent": 0.010,
+    "standard": 0.005,
+}
+_TEST_T_HAZ_K: dict[str, float] = {
+    "critical": 12.0,
+    "urgent": 24.0,
+    "standard": 48.0,
+}
+
+
+def _build_test_environment_config() -> EnvironmentConfig:
+    """Return an isolated README baseline config decoupled from live production YAML."""
+    gamma_cv = 0.6
+    return EnvironmentConfig(
+        bed_capacities=(8, 9, 10, 11, 12),
+        train_capacities=(8, 10, 12),
+        heldout_capacities=(9, 11),
+        burn_in_hours=168,
+        measured_hours=336,
+        gamma_cv=gamma_cv,
+        gamma_alpha=1.0 / (gamma_cv**2),
+        mu_k={"critical": 72.0, "urgent": 48.0, "standard": 24.0},
+        E_S_rounded=41.301977,
+        queue_norm_const=10.0,
+        class_mix={"critical": 0.20, "urgent": 0.30, "standard": 0.50},
+        class_weights={"critical": 3, "urgent": 2, "standard": 1},
+        p0_k=dict(_TEST_INITIAL_P0_K),
+        T_haz_k=dict(_TEST_T_HAZ_K),
+        T_SLA_k={"critical": 2.0, "urgent": 6.0, "standard": 12.0},
+    )
+
+
+def _write_test_environment_yaml(path: Path) -> Path:
+    """Write an isolated test environment YAML with explicit test-local initial p0_k."""
+    cfg = _build_test_environment_config()
+    path.write_text(
+        "\n".join(
+            [
+                f"bed_capacities: {list(cfg.bed_capacities)}",
+                f"train_capacities: {list(cfg.train_capacities)}",
+                f"heldout_capacities: {list(cfg.heldout_capacities)}",
+                f"burn_in_hours: {cfg.burn_in_hours}",
+                f"measured_hours: {cfg.measured_hours}",
+                f"gamma_cv: {cfg.gamma_cv}",
+                "mu_k:",
+                f"  critical: {cfg.mu_k['critical']}",
+                f"  urgent: {cfg.mu_k['urgent']}",
+                f"  standard: {cfg.mu_k['standard']}",
+                f"E_S_rounded: {cfg.E_S_rounded}",
+                f"queue_norm_const: {cfg.queue_norm_const}",
+                "class_mix:",
+                f"  critical: {cfg.class_mix['critical']}",
+                f"  urgent: {cfg.class_mix['urgent']}",
+                f"  standard: {cfg.class_mix['standard']}",
+                "class_weights:",
+                f"  critical: {cfg.class_weights['critical']}",
+                f"  urgent: {cfg.class_weights['urgent']}",
+                f"  standard: {cfg.class_weights['standard']}",
+                "p0_k:",
+                f"  critical: {cfg.p0_k['critical']}",
+                f"  urgent: {cfg.p0_k['urgent']}",
+                f"  standard: {cfg.p0_k['standard']}",
+                "T_haz_k:",
+                f"  critical: {cfg.T_haz_k['critical']}",
+                f"  urgent: {cfg.T_haz_k['urgent']}",
+                f"  standard: {cfg.T_haz_k['standard']}",
+                "T_SLA_k:",
+                f"  critical: {cfg.T_SLA_k['critical']}",
+                f"  urgent: {cfg.T_SLA_k['urgent']}",
+                f"  standard: {cfg.T_SLA_k['standard']}",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return path
 
 
 class _MockCalibrationEnv(gym.Env):
@@ -59,7 +143,7 @@ class _MockCalibrationEnv(gym.Env):
         self.B = int(B)
         self.rho = float(rho)
         self.seed_role = seed_role
-        self.env_config = env_config or load_environment_config()
+        self.env_config = env_config if env_config is not None else _build_test_environment_config()
         self.base_rate = base_rate
         self.rate_scale = rate_scale
         self.emit_arrivals_by_class = emit_arrivals_by_class
@@ -562,12 +646,14 @@ class TestMetricAggregationAndTuning:
     def test_auto_tuning_scales_only_p0_k_and_preserves_ratios_and_t_haz(
         self, tmp_path: Path, rate_scale: float
     ) -> None:
-        base_cfg = load_environment_config()
+        env_cfg = _write_test_environment_yaml(tmp_path / "environment.yaml")
+        base_cfg = load_environment_config(env_cfg)
         exp_cfg = _write_approved_experiments_yaml(tmp_path / "experiments.yaml", (3, 3, 3))
         result = run_calibration_pipeline(
             freeze_record_path=tmp_path / "freeze_record.json",
             calibration_report_path=tmp_path / "calibration_report.json",
             calibration_manifest_path=tmp_path / "calibration_manifest.json",
+            env_config_path=env_cfg,
             experiments_config_path=exp_cfg,
             frozen_integration_commit_sha="0123456789abcdef0123456789abcdef01234567",
             log_dir=tmp_path / "no_logs",

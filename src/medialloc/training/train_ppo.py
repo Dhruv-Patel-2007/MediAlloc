@@ -234,6 +234,8 @@ def train_ppo(
     ensure_freeze_gate(
         freeze_record_path=train_cfg.freeze_record_path,
         allow_unfrozen=train_cfg.allow_unfrozen,
+        is_smoke_test=(train_cfg.total_timesteps <= 2000),
+        calibration_report_path=train_cfg.calibration_report_path,
     )
 
     cfg = ppo_cfg or PPOConfig(seed=train_cfg.training_run_seed)

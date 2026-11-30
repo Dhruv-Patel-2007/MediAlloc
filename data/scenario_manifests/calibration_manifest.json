@@ -1,0 +1,966 @@
+{
+  "manifest_id": "calibration_manifest_v1",
+  "description": "Calibration scenario manifest for Fixed Priority hazard tuning (B in {8, 10, 12}, rho in {1.0, 1.1, 1.2, 1.3})",
+  "scenarios": [
+    {
+      "scenario_id": "cal_B8_rho1.0_rep1_s300001",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300001,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep2_s300002",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300002,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep3_s300003",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300003,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep4_s300004",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300004,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep5_s300005",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300005,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep6_s300006",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300006,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep7_s300007",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300007,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep8_s300008",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300008,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep9_s300009",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300009,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.0_rep10_s300010",
+      "bed_capacity": 8,
+      "workload_rho": 1.0,
+      "scenario_seed": 300010,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep1_s300011",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300011,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep2_s300012",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300012,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep3_s300013",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300013,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep4_s300014",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300014,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep5_s300015",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300015,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep6_s300016",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300016,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep7_s300017",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300017,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep8_s300018",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300018,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep9_s300019",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300019,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.1_rep10_s300020",
+      "bed_capacity": 8,
+      "workload_rho": 1.1,
+      "scenario_seed": 300020,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep1_s300021",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300021,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep2_s300022",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300022,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep3_s300023",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300023,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep4_s300024",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300024,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep5_s300025",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300025,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep6_s300026",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300026,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep7_s300027",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300027,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep8_s300028",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300028,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep9_s300029",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300029,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.2_rep10_s300030",
+      "bed_capacity": 8,
+      "workload_rho": 1.2,
+      "scenario_seed": 300030,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep1_s300031",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300031,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep2_s300032",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300032,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep3_s300033",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300033,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep4_s300034",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300034,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep5_s300035",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300035,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep6_s300036",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300036,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep7_s300037",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300037,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep8_s300038",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300038,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep9_s300039",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300039,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B8_rho1.3_rep10_s300040",
+      "bed_capacity": 8,
+      "workload_rho": 1.3,
+      "scenario_seed": 300040,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep1_s300041",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300041,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep2_s300042",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300042,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep3_s300043",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300043,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep4_s300044",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300044,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep5_s300045",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300045,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep6_s300046",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300046,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep7_s300047",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300047,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep8_s300048",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300048,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep9_s300049",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300049,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.0_rep10_s300050",
+      "bed_capacity": 10,
+      "workload_rho": 1.0,
+      "scenario_seed": 300050,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep1_s300051",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300051,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep2_s300052",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300052,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep3_s300053",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300053,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep4_s300054",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300054,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep5_s300055",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300055,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep6_s300056",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300056,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep7_s300057",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300057,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep8_s300058",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300058,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep9_s300059",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300059,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.1_rep10_s300060",
+      "bed_capacity": 10,
+      "workload_rho": 1.1,
+      "scenario_seed": 300060,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep1_s300061",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300061,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep2_s300062",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300062,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep3_s300063",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300063,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep4_s300064",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300064,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep5_s300065",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300065,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep6_s300066",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300066,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep7_s300067",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300067,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep8_s300068",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300068,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep9_s300069",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300069,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.2_rep10_s300070",
+      "bed_capacity": 10,
+      "workload_rho": 1.2,
+      "scenario_seed": 300070,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep1_s300071",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300071,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep2_s300072",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300072,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep3_s300073",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300073,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep4_s300074",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300074,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep5_s300075",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300075,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep6_s300076",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300076,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep7_s300077",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300077,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep8_s300078",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300078,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep9_s300079",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300079,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B10_rho1.3_rep10_s300080",
+      "bed_capacity": 10,
+      "workload_rho": 1.3,
+      "scenario_seed": 300080,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep1_s300081",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300081,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep2_s300082",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300082,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep3_s300083",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300083,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep4_s300084",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300084,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep5_s300085",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300085,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep6_s300086",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300086,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep7_s300087",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300087,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep8_s300088",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300088,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep9_s300089",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300089,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.0_rep10_s300090",
+      "bed_capacity": 12,
+      "workload_rho": 1.0,
+      "scenario_seed": 300090,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep1_s300091",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300091,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep2_s300092",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300092,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep3_s300093",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300093,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep4_s300094",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300094,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep5_s300095",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300095,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep6_s300096",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300096,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep7_s300097",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300097,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep8_s300098",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300098,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep9_s300099",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300099,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.1_rep10_s300100",
+      "bed_capacity": 12,
+      "workload_rho": 1.1,
+      "scenario_seed": 300100,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep1_s300101",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300101,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep2_s300102",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300102,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep3_s300103",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300103,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep4_s300104",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300104,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep5_s300105",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300105,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep6_s300106",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300106,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep7_s300107",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300107,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep8_s300108",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300108,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep9_s300109",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300109,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.2_rep10_s300110",
+      "bed_capacity": 12,
+      "workload_rho": 1.2,
+      "scenario_seed": 300110,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep1_s300111",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300111,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep2_s300112",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300112,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep3_s300113",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300113,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep4_s300114",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300114,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep5_s300115",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300115,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep6_s300116",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300116,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep7_s300117",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300117,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep8_s300118",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300118,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep9_s300119",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300119,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    },
+    {
+      "scenario_id": "cal_B12_rho1.3_rep10_s300120",
+      "bed_capacity": 12,
+      "workload_rho": 1.3,
+      "scenario_seed": 300120,
+      "burn_in_hours": 168,
+      "measured_hours": 336
+    }
+  ]
+}

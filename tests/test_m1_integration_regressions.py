@@ -9,6 +9,7 @@ Permanent M2-owned regression tests covering M1 integration guarantees (commit f
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import math
 from pathlib import Path
@@ -19,13 +20,21 @@ import pytest
 
 from medialloc import ICUEnvironment, make_env
 from medialloc.baselines import FixedPriorityPolicy
-from medialloc.config_loader import ConfigError
+from medialloc.config_loader import ConfigError, EnvironmentConfig, load_environment_config
 from medialloc.environment import CALIBRATION_ESTIMATOR_SEED, VALID_SEED_ROLES
 
 VAL_MANIFEST = "data/scenario_manifests/validation_manifest.json"
 TEST_MANIFEST = "data/scenario_manifests/test_manifest.json"
 HIGH_LOAD_VAL_SEED = 100029  # B=9, rho=1.2 in validation_manifest.json
-ADMIT_AT_H0_VAL_SEED = 100045  # Validation scenario with burn-in carryover and free bed at hour 0
+ADMIT_AT_H0_VAL_SEED = 100041  # Validation scenario (B=10, rho=1.2) with burn-in carryover and free bed at hour 0 under zero hazard
+
+
+def _make_zero_hazard_env_config() -> EnvironmentConfig:
+    """Return an isolated in-memory EnvironmentConfig with zero deterioration hazard."""
+    return replace(
+        load_environment_config(),
+        p0_k={"critical": 0.0, "urgent": 0.0, "standard": 0.0},
+    )
 
 
 def _recompute_cohort_metrics(env: ICUEnvironment) -> dict[str, Any]:
@@ -571,13 +580,18 @@ class TestBurnInTimestampAndWaitingAgeRegression:
             env.close()
 
     def test_admission_substep_does_not_shift_burn_in_carryover_timestamps(self) -> None:
-        env = ICUEnvironment(reward_id="R1", manifest_path=VAL_MANIFEST, seed_role="validation")
+        env = ICUEnvironment(
+            env_config=_make_zero_hazard_env_config(),
+            reward_id="R1",
+            manifest_path=VAL_MANIFEST,
+            seed_role="validation",
+        )
         try:
             _obs, info0 = env.reset(seed=ADMIT_AT_H0_VAL_SEED)
             _assert_all_queue_timestamps(env, info0)
 
             valid_admits = [int(a) for a in (0, 1, 2) if info0["action_mask"][a]]
-            assert valid_admits, "Expected at least one valid admission at hour 0."
+            assert valid_admits, "Expected at least one valid admission at hour 0 under zero-hazard config."
 
             # Record all waiting burn-in patients before admission substep
             carryover_before = {
@@ -588,8 +602,11 @@ class TestBurnInTimestampAndWaitingAgeRegression:
             }
             assert carryover_before
 
-            _obs, _rew, _term, _trunc, admit_info = env.step(valid_admits[0])
+            _obs, _rew, term_admit, trunc_admit, admit_info = env.step(valid_admits[0])
+            assert term_admit is False and trunc_admit is False
             assert admit_info["event"] == "admission"
+            assert admit_info["time_advanced"] is False
+            assert env.current_hour == 0 and env.measured_waits == 0
             assert admit_info["simulated_hour"] == 0
             _assert_all_queue_timestamps(env, admit_info)
 
@@ -603,16 +620,30 @@ class TestBurnInTimestampAndWaitingAgeRegression:
                 assert p.arrival_hour == orig_arr
                 assert p.waiting_time == orig_wait
 
-            # Subsequent WAIT increments surviving carryover waiting_time by 1
-            _obs, _rew, _term, _trunc, wait_info = env.step(3)
+            # Subsequent WAIT increments every surviving carryover patient's waiting_time by 1 (zero hazard => no losses)
+            _obs, _rew, term_wait, trunc_wait, wait_info = env.step(3)
+            assert term_wait is False and trunc_wait is False
+            assert wait_info["event"] == "wait"
+            assert wait_info["time_advanced"] is True
+            assert env.current_hour == 1 and env.measured_waits == 1
             assert wait_info["simulated_hour"] == 1
+            assert wait_info["hour_closing"] == 0
+            assert sum(wait_info["adverse_counts"].values()) == 0
             _assert_all_queue_timestamps(env, wait_info)
-            for q in env.queues.values():
-                for p in q:
-                    if p.patient_id in carryover_before:
-                        orig_arr, orig_wait = carryover_before[p.patient_id]
-                        assert p.arrival_hour == orig_arr
-                        assert p.waiting_time == orig_wait + 1
+
+            surviving_carryover = [
+                p
+                for q in env.queues.values()
+                for p in q
+                if p.patient_id in carryover_before
+            ]
+            assert {p.patient_id for p in surviving_carryover} == {
+                p.patient_id for p in remaining_after_admit
+            }
+            for p in surviving_carryover:
+                orig_arr, orig_wait = carryover_before[p.patient_id]
+                assert p.arrival_hour == orig_arr
+                assert p.waiting_time == orig_wait + 1
         finally:
             env.close()
 
@@ -656,13 +687,19 @@ class TestConsecutiveWaitHourProgression:
             env.close()
 
     def test_interleaved_admission_and_final_two_consecutive_waits_into_truncation(self) -> None:
-        env = ICUEnvironment(reward_id="R1", manifest_path=VAL_MANIFEST, seed_role="validation")
+        env = ICUEnvironment(
+            env_config=_make_zero_hazard_env_config(),
+            reward_id="R1",
+            manifest_path=VAL_MANIFEST,
+            seed_role="validation",
+        )
         try:
             obs, info = env.reset(seed=ADMIT_AT_H0_VAL_SEED)
 
             # Perform one valid zero-time admission, then verify two consecutive WAIT transitions
             valid_admit = next(int(a) for a in (0, 1, 2) if env.action_masks()[a])
             obs, _r, _t, _tr, admit_info = env.step(valid_admit)
+            assert admit_info["event"] == "admission"
             assert admit_info["time_advanced"] is False
             assert env.current_hour == 0 and env.measured_waits == 0
             assert admit_info["hour"] == 0 and admit_info["measured_waits"] == 0
@@ -670,25 +707,45 @@ class TestConsecutiveWaitHourProgression:
             for expected_h in (1, 2):
                 obs, _r, term, trunc, info = env.step(3)
                 assert term is False and trunc is False
+                assert info["event"] == "wait"
+                assert info["time_advanced"] is True
                 assert env.current_hour == expected_h
                 assert env.measured_waits == expected_h
                 assert info["hour"] == expected_h
                 assert info["hour_closing"] == expected_h - 1
                 assert info["measured_waits"] == expected_h
 
-            # Advance to measured_waits == 334 using FixedPriorityPolicy
+            # Advance to measured_waits == 334 using FixedPriorityPolicy, verifying clock invariance on every step
             policy = FixedPriorityPolicy()
+            interleaved_admits = 0
             while env.measured_waits < 334:
+                prev_hour = env.current_hour
+                prev_waits = env.measured_waits
                 mask = env.action_masks()
                 act = policy.select_action(obs, mask, info=info)
                 obs, _r, term, trunc, info = env.step(act)
                 assert term is False and trunc is False
+                if act in (0, 1, 2):
+                    interleaved_admits += 1
+                    assert info["event"] == "admission"
+                    assert info["time_advanced"] is False
+                    assert env.current_hour == prev_hour
+                    assert env.measured_waits == prev_waits
+                else:
+                    assert info["event"] == "wait"
+                    assert info["time_advanced"] is True
+                    assert env.current_hour == prev_hour + 1
+                    assert env.measured_waits == prev_waits + 1
+                    assert info["hour_closing"] == prev_hour
 
+            assert interleaved_admits > 0
             assert env.current_hour == 334 and env.measured_waits == 334
 
             # Execute the final two consecutive WAIT transitions (334 -> 335 -> 336)
             _obs, _r, term335, trunc335, info335 = env.step(3)
             assert term335 is False and trunc335 is False
+            assert info335["event"] == "wait"
+            assert info335["time_advanced"] is True
             assert env.current_hour == 335
             assert env.measured_waits == 335
             assert info335["hour"] == 335
@@ -699,6 +756,8 @@ class TestConsecutiveWaitHourProgression:
 
             _obs, _r, term336, trunc336, info336 = env.step(3)
             assert term336 is False and trunc336 is True
+            assert info336["event"] == "wait"
+            assert info336["time_advanced"] is True
             assert env.current_hour == 336
             assert env.measured_waits == 336
             assert len(env.hourly_occupancies) == 336

@@ -176,11 +176,22 @@ class TestFCFSBaseline:
 class TestGreedyBaseline:
     """Unit tests for SeverityWeightedGreedyPolicy, greedy_select_action, and severity_greedy_select_action."""
 
+    @staticmethod
+    def _readme_reference_config() -> Any:
+        """Return an isolated config pinned to README §5.1 / §8.1.4 reference constants."""
+        return replace(
+            load_environment_config(),
+            mu_k={"critical": 72.0, "urgent": 48.0, "standard": 24.0},
+            class_weights={"critical": 3, "urgent": 2, "standard": 1},
+            p0_k={"critical": 0.020, "urgent": 0.010, "standard": 0.005},
+            T_haz_k={"critical": 12.0, "urgent": 24.0, "standard": 48.0},
+        )
+
     # --- A. Hazard Calculation ---
 
     def test_greedy_hazard_probability_for_all_three_classes(self):
-        """Verify p_k(w) = min(1, p0_k * (1 + w / T_haz_k)) across Critical, Urgent, and Standard."""
-        cfg = load_environment_config()
+        """Verify p_k(w) = min(1, p0_k * (1 + w / T_haz_k)) using README §5.1 reference constants."""
+        cfg = self._readme_reference_config()
 
         # w = 0 -> baseline p0_k
         assert compute_class_hazard(0, 0.0, cfg) == pytest.approx(0.020, abs=1e-12)
@@ -198,8 +209,8 @@ class TestGreedyBaseline:
         assert compute_class_hazard(2, 96.0, cfg) == pytest.approx(0.015, abs=1e-12)
 
     def test_greedy_hazard_capped_at_one(self):
-        """Verify p_k(w) never exceeds 1.0 across all classes at extreme wait times."""
-        cfg = load_environment_config()
+        """Verify p_k(w) never exceeds 1.0 across all classes using README §5.1 reference constants."""
+        cfg = self._readme_reference_config()
         assert compute_class_hazard(0, 588.0, cfg) == pytest.approx(1.0, abs=1e-12)
         assert compute_class_hazard(0, 10_000.0, cfg) == 1.0
         assert compute_class_hazard(1, 5_000.0, cfg) == 1.0
@@ -232,8 +243,8 @@ class TestGreedyBaseline:
     # --- B. Score Calculation ---
 
     def test_greedy_score_exact_formula_and_class_stays(self):
-        """Verify score_k = omega_k * p_k(w) / mu_k uses exact mu_k=(72, 48, 24) per class."""
-        cfg = load_environment_config()
+        """Verify score_k = omega_k * p_k(w) / mu_k using README §5.1 / §8.1.4 reference constants."""
+        cfg = self._readme_reference_config()
 
         # Critical: omega=3, p(6)=0.030, E[S]=72.0 -> 3 * 0.030 / 72.0 = 0.00125
         assert compute_severity_greedy_score(0, 6.0, cfg) == pytest.approx(

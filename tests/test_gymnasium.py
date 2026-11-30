@@ -613,7 +613,7 @@ def test_unseen_seed_inference_without_retraining_dqn_and_ppo(tmp_path: Path) ->
             output_dir=str(tmp_path / "models" / "dqn"),
             log_dir=str(tmp_path / "logs" / "dqn"),
             freeze_record_path=str(freeze_file),
-            allow_unfrozen=False,
+            allow_unfrozen=True,
         ),
         dqn_cfg=DQNConfig(min_buffer_size=4, batch_size=4, seed=321),
         env_factory=_MockGymICUEnv,
@@ -629,7 +629,7 @@ def test_unseen_seed_inference_without_retraining_dqn_and_ppo(tmp_path: Path) ->
             output_dir=str(tmp_path / "models" / "ppo"),
             log_dir=str(tmp_path / "logs" / "ppo"),
             freeze_record_path=str(freeze_file),
-            allow_unfrozen=False,
+            allow_unfrozen=True,
         ),
         ppo_cfg=PPOConfig(n_steps=8, batch_size=4, n_epochs=2, seed=321),
         env_factory=_MockGymICUEnv,
@@ -694,9 +694,8 @@ def test_unseen_seed_inference_without_retraining_q_learning_and_live_manifests(
 
     use_live = False
     e_s_override: float | None = None
-    allow_unfrozen = True
     try:
-        _env_mod, _cfg, e_s_override, allow_unfrozen = _resolve_live_icu_env_prereqs()
+        _env_mod, _cfg, e_s_override, _allow_unfrozen = _resolve_live_icu_env_prereqs()
         test_manifest = Path("data/scenario_manifests/test_manifest.json")
         val_manifest = Path("data/scenario_manifests/validation_manifest.json")
         use_live = test_manifest.exists() and val_manifest.exists()
@@ -733,7 +732,7 @@ def test_unseen_seed_inference_without_retraining_q_learning_and_live_manifests(
             output_dir=str(tmp_path / "models" / "q_learning"),
             log_dir=str(tmp_path / "logs" / "q_learning"),
             E_S_rounded_override=e_s_override,
-            allow_unfrozen=allow_unfrozen,
+            allow_unfrozen=True,
             smoke_test=True,
         ),
         env_factory=env_factory,

@@ -73,9 +73,9 @@ class_weights:
 # ---------------------------------------------------------------------------
 
 p0_k:                    # Baseline hourly hazard at w=0
-  critical: 0.020        # README §5.1 table
-  urgent:   0.010        # README §5.1 table
-  standard: 0.005        # README §5.1 table
+  critical: 0.007025648803589164        # README §5.1 table
+  urgent:   0.003512824401794582        # README §5.1 table
+  standard: 0.001756412200897291        # README §5.1 table
 
 T_haz_k:                 # Hazard escalation scale (hours)
   critical: 12.0         # README §5.1 table

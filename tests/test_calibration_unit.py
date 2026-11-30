@@ -172,7 +172,12 @@ class TestProductionHazardFormulaAndSampling:
     """Verify medialloc.hazards against exact README §5.1 numeric values and boundary rules."""
 
     def test_hazard_probability_exact_readme_table_values_and_clamp(self) -> None:
-        cfg = load_environment_config()
+        # Isolated README §5.1 reference values (kept separate from calibrated production config)
+        cfg = replace(
+            load_environment_config(),
+            p0_k={"critical": 0.020, "urgent": 0.010, "standard": 0.005},
+            T_haz_k={"critical": 12.0, "urgent": 24.0, "standard": 48.0},
+        )
 
         # w = 0 -> exact initial hazards p0_k from README §5.1
         assert hazard_probability(PatientClass.CRITICAL, 0, cfg) == pytest.approx(0.020, abs=1e-12)
