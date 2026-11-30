@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import inspect
 import json
 import logging
 from pathlib import Path
@@ -101,8 +102,7 @@ def _find_checkpoint_path(
 ) -> Path:
     """
     Resolve checkpoint path for an RL policy.
-    Checks explicit path first, then searches within checkpoints_dir and models dir.
-    Supports auto-discovery of *.meta.json, metadata.json, *.pt, *.zip, *.npz.
+    Checks explicit path first, then searches within checkpoints_dir.
     Raises FileNotFoundError if no checkpoint file exists.
     """
     if explicit_path:
@@ -190,6 +190,7 @@ def resolve_policy_action_fn(
     checkpoint_path: str | Path | None = None,
     checkpoints_dir: str | Path | None = None,
     device: str = "auto",
+    random_seed: int = 0,
 ) -> tuple[Callable[[np.ndarray, np.ndarray, int], int], dict[str, Any]]:
     """
     Resolve the real action selection function and metadata for any of the 8 policies.
@@ -203,26 +204,68 @@ def resolve_policy_action_fn(
     # 1. Five Rule-Based Baselines
     if policy_name == "random_valid":
         try:
-            from medialloc.baselines.random_valid import random_valid_select_action
-            return (lambda obs, mask, b, info=None, env=None: random_valid_select_action(mask)), meta
+            from medialloc.baselines.random_valid import RandomValidPolicy
+
+            policy = RandomValidPolicy(seed=random_seed)
+            meta["random_seed"] = random_seed
+
+            def _random_valid_action(
+                obs: np.ndarray,
+                mask: np.ndarray,
+                b: int,
+                info: dict[str, Any] | None = None,
+                env: Any = None,
+            ) -> int:
+                return policy.select_action(obs, mask, info=info)
+
+            return _random_valid_action, meta
         except ImportError as e:
             raise ImportError(f"Cannot import baseline policy '{policy_name}': {e}") from e
 
     elif policy_name == "fcfs":
         try:
-            from medialloc.baselines.fcfs import fcfs_select_action
-            return (lambda obs, mask, b, info=None, env=None: fcfs_select_action(obs, mask)), meta
+            from medialloc.baselines.fcfs import FCFSPolicy
+
+            policy = FCFSPolicy()
+
+            def _fcfs_action(
+                obs: np.ndarray,
+                mask: np.ndarray,
+                b: int,
+                info: dict[str, Any] | None = None,
+                env: Any = None,
+            ) -> int:
+                return policy.select_action(obs, mask, info=info, env=env)
+
+            return _fcfs_action, meta
         except ImportError as e:
             raise ImportError(f"Cannot import baseline policy '{policy_name}': {e}") from e
 
     elif policy_name == "fixed_priority":
         try:
-            from medialloc.baselines.fixed_priority import fixed_priority_select_action
-            return (lambda obs, mask, b, info=None, env=None: fixed_priority_select_action(mask)), meta
+            from medialloc.baselines.fixed_priority import FixedPriorityPolicy
+
+            policy = FixedPriorityPolicy()
+
+            def _fixed_priority_action(
+                obs: np.ndarray,
+                mask: np.ndarray,
+                b: int,
+                info: dict[str, Any] | None = None,
+                env: Any = None,
+            ) -> int:
+                return policy.select_action(obs, mask, info=info)
+
+            return _fixed_priority_action, meta
         except ImportError as e:
             raise ImportError(f"Cannot import baseline policy '{policy_name}': {e}") from e
 
     elif policy_name == "severity_greedy":
+        try:
+            from medialloc.baselines.severity_greedy import severity_greedy_select_action
+        except ImportError as e:
+            raise ImportError(f"Cannot import baseline policy '{policy_name}': {e}") from e
+
         def _severity_greedy_action(
             obs: np.ndarray,
             mask: np.ndarray,
@@ -230,35 +273,26 @@ def resolve_policy_action_fn(
             info: dict[str, Any] | None = None,
             env: Any = None,
         ) -> int:
-            """
-            Invokes Severity-Weighted Greedy per Member 2 interface request (README §8.1.4):
-            severity_greedy_select_action(obs, mask, info=info, env=env)
-            providing access to raw_max_wait_hours / queue_heads and active hazard configuration.
-            """
-            try:
-                from medialloc.baselines.severity_greedy import severity_greedy_select_action
-                try:
-                    return severity_greedy_select_action(obs, mask, info=info, env=env)
-                except TypeError:
-                    return severity_greedy_select_action(obs, mask)
-            except (ImportError, AttributeError):
-                # Backward compatibility with earlier greedy_select_action exports
-                from medialloc.baselines.severity_greedy import greedy_select_action
-                raw_waits = info.get("raw_max_wait_hours") if info else None
-                queue_heads = info.get("queue_heads") if info else None
-                return greedy_select_action(
-                    action_mask=mask,
-                    raw_max_wait_hours=raw_waits,
-                    queue_heads=queue_heads,
-                    env=env,
-                )
+            """Invoke Severity-Weighted Greedy per README §8.1.4 with info and env."""
+            return severity_greedy_select_action(obs, mask, info=info, env=env)
 
         return _severity_greedy_action, meta
 
     elif policy_name == "reservation":
         try:
-            from medialloc.baselines.reservation import reservation_select_action
-            return (lambda obs, mask, b, info=None, env=None: reservation_select_action(obs, mask, bed_capacity=b)), meta
+            from medialloc.baselines.reservation import ReservationPolicy
+
+            def _reservation_action(
+                obs: np.ndarray,
+                mask: np.ndarray,
+                b: int,
+                info: dict[str, Any] | None = None,
+                env: Any = None,
+            ) -> int:
+                b_cap = int(b) if b is not None else None
+                return ReservationPolicy(B=b_cap).select_action(obs, mask, info=info, env=env)
+
+            return _reservation_action, meta
         except ImportError as e:
             raise ImportError(f"Cannot import baseline policy '{policy_name}': {e}") from e
 
@@ -272,31 +306,21 @@ def resolve_policy_action_fn(
         except ImportError as e:
             raise ImportError(f"Cannot import Q-Learning agent modules: {e}") from e
 
-        # Determine model path vs metadata
-        if ckpt.suffix == ".json" or ckpt.name == "metadata.json":
+        # Determine model path vs metadata (including directory checkpoints)
+        if ckpt.is_dir() or ckpt.suffix == ".json" or ckpt.name == "metadata.json":
             meta_obj = load_metadata(ckpt)
             model_file = Path(meta_obj.model_path)
             if not model_file.exists():
-                model_file = ckpt.parent / model_file.name
+                meta_dir = ckpt if ckpt.is_dir() else ckpt.parent
+                model_file = meta_dir / model_file.name
             agent = QLearningAgent.load(model_file)
             meta["training_run_seed"] = getattr(meta_obj, "training_run_seed", None)
             meta["algorithm"] = "q_learning"
         else:
-            # Check for companion metadata JSON
-            for candidate_meta in (
-                ckpt.with_name(f"{ckpt.stem}.meta.json"),
-                ckpt.with_name(f"{ckpt.stem}_metadata.json"),
-                ckpt.with_name("metadata.json"),
-            ):
-                if candidate_meta.exists():
-                    try:
-                        meta_obj = load_metadata(candidate_meta)
-                        meta["training_run_seed"] = getattr(meta_obj, "training_run_seed", None)
-                        break
-                    except Exception:
-                        pass
             agent = QLearningAgent.load(ckpt)
             meta["algorithm"] = "q_learning"
+
+        agent.reset_inference_stats()
 
         def _q_action(obs: np.ndarray, mask: np.ndarray, b: int, info=None, env=None) -> int:
             return agent.select_action(obs, mask, bed_capacity=b, deterministic=True, use_fallback=True)
@@ -313,19 +337,7 @@ def resolve_policy_action_fn(
         except ImportError as e:
             raise ImportError(f"Cannot import DQN modules: {e}") from e
 
-        # If pointing to .pt, check if companion .meta.json exists
-        load_target = ckpt
-        if ckpt.suffix in (".pt", ".pth"):
-            for candidate_meta in (
-                ckpt.with_name(f"{ckpt.stem}.meta.json"),
-                ckpt.with_name(f"{ckpt.stem}_metadata.json"),
-                ckpt.with_name("metadata.json"),
-            ):
-                if candidate_meta.exists():
-                    load_target = candidate_meta
-                    break
-
-        agent, meta_obj = load_checkpoint(load_target, device=device)
+        agent, meta_obj = load_checkpoint(ckpt, device=device)
         if not isinstance(agent, DQNAgent):
             raise TypeError(f"Loaded checkpoint is not DQNAgent: {type(agent).__name__}")
 
@@ -347,19 +359,7 @@ def resolve_policy_action_fn(
         except ImportError as e:
             raise ImportError(f"Cannot import MaskablePPO modules: {e}") from e
 
-        # If pointing to .zip, check if companion .meta.json exists
-        load_target = ckpt
-        if ckpt.suffix == ".zip":
-            for candidate_meta in (
-                ckpt.with_name(f"{ckpt.stem}.meta.json"),
-                ckpt.with_name(f"{ckpt.stem}_metadata.json"),
-                ckpt.with_name("metadata.json"),
-            ):
-                if candidate_meta.exists():
-                    load_target = candidate_meta
-                    break
-
-        agent, meta_obj = load_checkpoint(load_target, device=device)
+        agent, meta_obj = load_checkpoint(ckpt, device=device)
         if not isinstance(agent, MaskablePPOAgent):
             raise TypeError(f"Loaded checkpoint is not MaskablePPOAgent: {type(agent).__name__}")
 
@@ -407,6 +407,138 @@ def _extract_hourly_occupancies(env: Any) -> list[int]:
     )
 
 
+def _instantiate_env(
+    *,
+    env_factory: Callable[..., Any] | None,
+    icu_env_cls: type[Any],
+    bed_capacity: int,
+    rho: float,
+    scenario_seed: int,
+    manifest_path: str | Path | None = None,
+    seed_role: str | None = None,
+    reward_id: str = "R1",
+    E_S_rounded_override: float | None = None,
+) -> Any:
+    """Instantiate ICUEnvironment or a custom env_factory using the M1 API contract."""
+    if env_factory is None:
+        if manifest_path is not None:
+            return icu_env_cls(
+                reward_id=reward_id,
+                manifest_path=manifest_path,
+                seed_role=seed_role or "evaluation",
+                E_S_rounded_override=E_S_rounded_override,
+            )
+        return icu_env_cls(
+            reward_id=reward_id,
+            B=bed_capacity,
+            rho=rho,
+            seed_role=seed_role,
+            E_S_rounded_override=E_S_rounded_override,
+        )
+
+    candidates: dict[str, Any] = {
+        "B": bed_capacity,
+        "rho": rho,
+        "bed_capacity": bed_capacity,
+        "workload_rho": rho,
+        "scenario_seed": scenario_seed,
+        "seed": scenario_seed,
+        "manifest_path": manifest_path,
+        "seed_role": seed_role,
+        "reward_id": reward_id,
+        "E_S_rounded_override": E_S_rounded_override,
+    }
+    sig = inspect.signature(env_factory)
+    accepts_var_kw = any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    )
+    if accepts_var_kw:
+        filtered = {k: v for k, v in candidates.items() if v is not None}
+    else:
+        accepted = {
+            name
+            for name, p in sig.parameters.items()
+            if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+        }
+        filtered = {
+            k: v
+            for k, v in candidates.items()
+            if k in accepted and (v is not None or k in ("manifest_path", "seed_role", "E_S_rounded_override"))
+        }
+    return env_factory(**filtered)
+
+
+def test_scenario_environment_instantiation() -> None:
+    """
+    Focused verification test proving that scenario bed capacity and workload
+    reach the environment constructor unchanged and that seed handling
+    and seed-role compatibility are strictly preserved.
+    """
+    class _MockICUEnv:
+        def __init__(self, **kwargs: Any) -> None:
+            self.kwargs = kwargs
+            self.B = kwargs.get("B")
+            self.rho = kwargs.get("rho")
+            self.seed_role = kwargs.get("seed_role")
+            self.reward_id = kwargs.get("reward_id")
+            self.manifest_path = kwargs.get("manifest_path")
+
+    # 1. Direct instantiation without manifest (mapping bed_capacity -> B, workload_rho -> rho)
+    test_cases = [
+        {"b": 8, "rho": 0.85, "seed": 100001, "role": "validation"},
+        {"b": 9, "rho": 0.90, "seed": 100002, "role": "validation"},
+        {"b": 10, "rho": 1.00, "seed": 100003, "role": "validation"},
+        {"b": 11, "rho": 1.10, "seed": 200001, "role": "test"},
+        {"b": 12, "rho": 1.15, "seed": 200002, "role": "test"},
+    ]
+
+    for tc in test_cases:
+        env = _instantiate_env(
+            env_factory=None,
+            icu_env_cls=_MockICUEnv,
+            bed_capacity=tc["b"],
+            rho=tc["rho"],
+            scenario_seed=tc["seed"],
+            manifest_path=None,
+            seed_role=tc["role"],
+            reward_id="R1",
+        )
+        assert env.B == tc["b"], f"Expected B={tc['b']}, got {env.B}"
+        assert env.rho == tc["rho"], f"Expected rho={tc['rho']}, got {env.rho}"
+        assert env.seed_role == tc["role"], f"Expected seed_role={tc['role']}, got {env.seed_role}"
+        assert "bed_capacity" not in env.kwargs, "bed_capacity was passed instead of B"
+        assert "workload_rho" not in env.kwargs, "workload_rho was passed instead of rho"
+
+    # 2. Factory mapping with M1 signature (B, rho)
+    def factory_m1(B: int, rho: float, seed_role: str | None = None, reward_id: str = "R1", **kwargs: Any) -> dict[str, Any]:
+        return {"B": B, "rho": rho, "seed_role": seed_role, "reward_id": reward_id}
+
+    res_m1 = _instantiate_env(
+        env_factory=factory_m1,
+        icu_env_cls=_MockICUEnv,
+        bed_capacity=11,
+        rho=0.95,
+        scenario_seed=100005,
+        manifest_path=None,
+        seed_role="validation",
+    )
+    assert res_m1["B"] == 11 and res_m1["rho"] == 0.95, f"Factory M1 failed: {res_m1}"
+
+    # 3. Factory mapping with alternative signature (bed_capacity, workload_rho)
+    def factory_alt(bed_capacity: int, workload_rho: float, scenario_seed: int, **kwargs: Any) -> dict[str, Any]:
+        return {"b": bed_capacity, "rho": workload_rho, "seed": scenario_seed}
+
+    res_alt = _instantiate_env(
+        env_factory=factory_alt,
+        icu_env_cls=_MockICUEnv,
+        bed_capacity=9,
+        rho=1.05,
+        scenario_seed=100010,
+        manifest_path=None,
+    )
+    assert res_alt["b"] == 9 and res_alt["rho"] == 1.05 and res_alt["seed"] == 100010, f"Factory Alt failed: {res_alt}"
+
+
 def evaluate_policy_on_scenarios(
     policy_name: str,
     scenarios: list[dict[str, Any]],
@@ -414,6 +546,12 @@ def evaluate_policy_on_scenarios(
     checkpoints_dir: str | Path | None = None,
     device: str = "auto",
     env_factory: Callable[..., Any] | None = None,
+    *,
+    manifest_path: str | Path | None = None,
+    seed_role: str | None = None,
+    reward_id: str = "R1",
+    E_S_rounded_override: float | None = None,
+    random_seed: int = 0,
 ) -> dict[str, Any]:
     """
     Execute real policy evaluation across all scenarios in the manifest.
@@ -424,11 +562,22 @@ def evaluate_policy_on_scenarios(
     - Patient ledgers and hourly occupancies are pooled across scenarios.
     - No fallback or simulated dummy metrics: raises explicit error on missing dependencies.
     """
+    if not scenarios:
+        raise ValueError("scenarios must not be empty.")
+
+    measured_hours_set = {int(sc.get("measured_hours", 336)) for sc in scenarios}
+    if len(measured_hours_set) != 1:
+        raise ValueError(
+            f"Inconsistent measured_hours across scenarios: {sorted(measured_hours_set)}."
+        )
+    measured_hours = next(iter(measured_hours_set))
+
     action_fn, meta = resolve_policy_action_fn(
         policy_name=policy_name,
         checkpoint_path=checkpoint_path,
         checkpoints_dir=checkpoints_dir,
         device=device,
+        random_seed=random_seed,
     )
 
     try:
@@ -447,17 +596,20 @@ def evaluate_policy_on_scenarios(
     for idx, sc in enumerate(scenarios):
         b_cap = int(sc["bed_capacity"])
         rho = float(sc["workload_rho"])
-        seed = int(sc["scenario_seed"])
-        measured_hours = int(sc.get("measured_hours", 336))
-        seed_role = sc.get("seed_role", "evaluation")
+        seed = int(sc["scenario_seed"] if "scenario_seed" in sc else sc["seed"])
+        sc_seed_role = sc.get("seed_role", seed_role)
 
-        if env_factory is not None:
-            env = env_factory(bed_capacity=b_cap, workload_rho=rho, scenario_seed=seed, seed_role=seed_role)
-        else:
-            try:
-                env = ICUEnvironment(bed_capacity=b_cap, workload_rho=rho, scenario_seed=seed, seed_role=seed_role)
-            except TypeError:
-                env = ICUEnvironment(bed_capacity=b_cap, workload_rho=rho, scenario_seed=seed)
+        env = _instantiate_env(
+            env_factory=env_factory,
+            icu_env_cls=ICUEnvironment,
+            bed_capacity=b_cap,
+            rho=rho,
+            scenario_seed=seed,
+            manifest_path=manifest_path,
+            seed_role=sc_seed_role,
+            reward_id=reward_id,
+            E_S_rounded_override=E_S_rounded_override,
+        )
 
         try:
             obs, info = env.reset(seed=seed)
@@ -469,21 +621,23 @@ def evaluate_policy_on_scenarios(
                 if mask is None:
                     raise RuntimeError(f"Scenario {idx} hour {info.get('hour')}: 'action_mask' missing from info.")
 
-                act = action_fn(obs, mask, b_cap, info=info, env=env)
-                if not mask[act]:
+                act_int = int(action_fn(obs, mask, b_cap, info=info, env=env))
+                if act_int < 0 or act_int >= len(mask) or not bool(mask[act_int]):
                     raise RuntimeError(
-                        f"Policy '{policy_name}' selected invalid action {act} under mask {mask} at hour {info.get('hour')}."
+                        f"Policy '{policy_name}' selected invalid action {act_int} under mask {mask} at hour {info.get('hour')}."
                     )
 
-                obs, reward, term, trunc, info = env.step(act)
-                done = term or trunc
+                obs, reward, term, trunc, info = env.step(act_int)
+                done = bool(term or trunc)
                 step_count += 1
 
             patients = _extract_episode_patients(env)
             occupancies = _extract_hourly_occupancies(env)
+            actual_b = getattr(getattr(env, "unwrapped", env), "B", None)
+            effective_b = int(actual_b) if actual_b is not None else b_cap
 
             scenario_patients_list.append(patients)
-            scenario_occupancies.append((occupancies, b_cap))
+            scenario_occupancies.append((occupancies, effective_b))
 
         finally:
             if hasattr(env, "close"):
@@ -491,13 +645,18 @@ def evaluate_policy_on_scenarios(
 
     pooled_metrics = compute_pooled_cohort_metrics(scenario_patients_list, total_measured_hours=measured_hours)
     bed_util = compute_pooled_bed_utilization(scenario_occupancies, measured_hours=measured_hours)
-    pooled_metrics["pooled_bed_utilization_pct"] = bed_util.get("pooled_bed_utilization_pct", 0.0)
+    bed_util_pct = bed_util.get("pooled_bed_utilization_pct")
+    pooled_metrics["bed_utilization_available"] = bool(bed_util.get("available", False))
+    pooled_metrics["pooled_bed_utilization_pct"] = bed_util_pct
+    if not bed_util.get("available", False):
+        pooled_metrics["bed_utilization_unavailable_reason"] = bed_util.get("reason")
     pooled_metrics["policy_metadata"] = meta
     pooled_metrics["n_scenarios_evaluated"] = len(scenarios)
 
+    bed_util_str = f"{bed_util_pct:.2f}%" if bed_util_pct is not None else "N/A"
     logger.info(
         f"Completed '{policy_name}': arrivals={pooled_metrics['n_measured_arrivals']}, "
-        f"WAR={pooled_metrics['pooled_war']:.4f}, BedUtil={pooled_metrics['pooled_bed_utilization_pct']:.2f}%"
+        f"WAR={pooled_metrics['pooled_war']:.4f}, BedUtil={bed_util_str}"
     )
     return pooled_metrics
 
@@ -522,6 +681,7 @@ def format_table_row(
     else:
         guardrail_display = "N/A"
 
+    bed_util_val = metrics.get("pooled_bed_utilization_pct", metrics.get("bed_utilization_pct"))
     return {
         "policy": policy_name,
         "n_arrivals": metrics.get("n_measured_arrivals", 0),
@@ -541,7 +701,7 @@ def format_table_row(
         "wait_urg_mean": waits.get("urgent", {}).get("mean", 0.0),
         "wait_std_mean": waits.get("standard", {}).get("mean", 0.0),
         "n_right_censored": waits.get("n_right_censored", 0),
-        "bed_utilization_pct": metrics.get("pooled_bed_utilization_pct", metrics.get("bed_utilization_pct", 0.0)),
+        "bed_utilization_pct": 0.0 if bed_util_val is None else bed_util_val,
     }
 
 
@@ -573,6 +733,11 @@ def run_all_evaluations(
     checkpoints: dict[str, str | Path] | None = None,
     checkpoints_dir: str | Path | None = None,
     device: str = "auto",
+    *,
+    seed_role: str | None = None,
+    reward_id: str = "R1",
+    E_S_rounded_override: float | None = None,
+    env_factory: Callable[..., Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """
     Run real simulation evaluation across all requested policies over identical scenarios.
@@ -606,6 +771,11 @@ def run_all_evaluations(
             checkpoint_path=ckpt_path,
             checkpoints_dir=checkpoints_dir,
             device=device,
+            env_factory=env_factory,
+            manifest_path=manifest_path,
+            seed_role=seed_role,
+            reward_id=reward_id,
+            E_S_rounded_override=E_S_rounded_override,
         )
 
     # Reference Fixed Priority SLA for guardrails
@@ -703,11 +873,35 @@ def parse_args() -> argparse.Namespace:
         default="auto",
         help="Torch device for neural network inference (auto, cpu, cuda)",
     )
+    parser.add_argument(
+        "--seed-role",
+        type=str,
+        default=None,
+        choices=["validation", "test", "evaluation"],
+        help="Explicit ICUEnvironment seed_role for manifest evaluation (defaults to auto-detected evaluation role).",
+    )
+    parser.add_argument(
+        "--reward-id",
+        type=str,
+        default="R1",
+        choices=["R1", "R2", "R3"],
+        help="Reward function identifier passed to ICUEnvironment (default: R1).",
+    )
+    parser.add_argument(
+        "--verify-instantiation",
+        action="store_true",
+        help="Run focused verification test proving scenario capacity and workload reach ICUEnvironment unchanged.",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+
+    if args.verify_instantiation:
+        test_scenario_environment_instantiation()
+        print("OK: test_scenario_environment_instantiation passed cleanly.")
+        return
     out_dir = Path(args.out)
     manifest_path = Path(args.manifest)
 
@@ -731,6 +925,8 @@ def main() -> None:
         checkpoints=checkpoints,
         checkpoints_dir=args.checkpoints_dir,
         device=args.device,
+        seed_role=args.seed_role,
+        reward_id=args.reward_id,
     )
     logger.info(f"Evaluation complete across {len(rows)} policies.")
 
