@@ -56,7 +56,8 @@ POLICY_DISPLAY_NAMES = {
     "reservation":     "Reservation",
     "q_learning":      "Tabular Q-Learning",
     "dqn":             "DQN",
-    "ppo":             "MaskablePPO",
+    "ppo":             "MaskablePPO (R2)",
+    "ppo_r3":          "MaskablePPO (R3)",
 }
 
 POLICY_TYPES = {
@@ -68,6 +69,7 @@ POLICY_TYPES = {
     "q_learning":      "RL Agent",
     "dqn":             "RL Agent",
     "ppo":             "RL Agent",
+    "ppo_r3":          "RL Agent",
 }
 
 POLICY_ALGO_CLASSES = {
@@ -79,6 +81,7 @@ POLICY_ALGO_CLASSES = {
     "q_learning":      "Tabular RL (Discrete State)",
     "dqn":             "Deep RL (DQN)",
     "ppo":             "Deep RL (MaskablePPO)",
+    "ppo_r3":          "Deep RL (MaskablePPO)",
 }
 
 POLICY_DATA_PROVENANCE = {
@@ -88,8 +91,9 @@ POLICY_DATA_PROVENANCE = {
     "severity_greedy": "Baseline Benchmark",
     "reservation":     "Baseline Benchmark",
     "q_learning":      "Wave 1 Empirical Run",
-    "dqn":             "Wave 1 Empirical Run",
-    "ppo":             "Wave 1 Empirical Run",
+    "dqn":             "Wave 1 (Local Only)",
+    "ppo":             "Wave 2 Empirical Run",
+    "ppo_r3":          "Wave 2 Empirical Run",
 }
 
 CLASS_COLORS = {
@@ -207,7 +211,10 @@ def load_policy_table() -> pd.DataFrame | None:
     p = TABLES_DIR / "policy_comparison.csv"
     if not p.exists():
         return None
-    return pd.read_csv(p)
+    df = pd.read_csv(p)
+    # Map display names; fill missing policy keys with the raw key
+    df["Policy"] = df["policy"].map(POLICY_DISPLAY_NAMES).fillna(df["policy"])
+    return df
 
 
 def validate_live_seed(seed: int | str, seed_role: str = "training") -> int:
@@ -720,58 +727,68 @@ def render_policy_comparison():
                 unsafe_allow_html=True)
     st.caption("Direct comparison on common scenario manifests under identical random seeds.")
 
-    df = load_policy_table()
-    if df is None:
+    df_raw = load_policy_table()
+    if df_raw is None:
         st.info("⚙️ Evaluation results will appear here once `evaluate_all.py` completes.")
         return
 
     # Clean up for display
-    df["Policy"] = df["policy"].map(POLICY_DISPLAY_NAMES)
-    df["Type"]   = df["policy"].map(POLICY_TYPES)
-    df["Category"] = df["policy"].map(POLICY_ALGO_CLASSES)
-    df["Provenance"] = df["policy"].map(POLICY_DATA_PROVENANCE)
+    df = df_raw.copy()
+    df["Policy"] = df["policy"].map(POLICY_DISPLAY_NAMES).fillna(df["policy"])
+    df["Type"]   = df["policy"].map(POLICY_TYPES).fillna("Unknown")
+    df["Category"] = df["policy"].map(POLICY_ALGO_CLASSES).fillna("Unknown")
+    df["Provenance"] = df["policy"].map(POLICY_DATA_PROVENANCE).fillna("Unknown")
+
+    # For WAR-based metrics, exclude rows where WAR is not available
+    df_with_war = df[df["war"].notna() & (df["war"] != "")].copy()
 
     # ── Summary metrics ──
-    best_war = df["war"].min()
-    best_policy = df.loc[df["war"].idxmin(), "Policy"]
-    rl_df = df[df["Type"] == "RL Agent"]
-    baseline_df = df[df["Type"] == "Baseline"]
-    ppo_row = df[df["policy"] == "ppo"].iloc[0] if "ppo" in df["policy"].values else None
-    fp_row = df[df["policy"] == "fixed_priority"].iloc[0] if "fixed_priority" in df["policy"].values else None
-    ql_row = df[df["policy"] == "q_learning"].iloc[0] if "q_learning" in df["policy"].values else None
+    best_war = df_with_war["war"].min() if not df_with_war.empty else float("nan")
+    best_policy = df_with_war.loc[df_with_war["war"].idxmin(), "Policy"] if not df_with_war.empty else "N/A"
+    rl_df = df_with_war[df_with_war["Type"] == "RL Agent"]
+    baseline_df = df_with_war[df_with_war["Type"] == "Baseline"]
+    ppo_row = df_with_war[df_with_war["policy"] == "ppo"].iloc[0] if "ppo" in df_with_war["policy"].values else None
+    fp_row = df_with_war[df_with_war["policy"] == "fixed_priority"].iloc[0] if "fixed_priority" in df_with_war["policy"].values else None
+    ql_row = df_with_war[df_with_war["policy"] == "q_learning"].iloc[0] if "q_learning" in df_with_war["policy"].values else None
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("🏥 Fixed Priority (Ref)", f"{fp_row['war']:.4f}" if fp_row is not None else "N/A", delta="Clinical Benchmark")
-    m2.metric("📉 RL avg WAR", f"{rl_df['war'].mean():.4f}")
-    m3.metric("📊 Baseline avg WAR", f"{baseline_df['war'].mean():.4f}")
+    m2.metric("📉 RL avg WAR", f"{rl_df['war'].mean():.4f}" if not rl_df.empty and rl_df['war'].notna().any() else "N/A")
+    m3.metric("📊 Baseline avg WAR", f"{baseline_df['war'].mean():.4f}" if not baseline_df.empty else "N/A")
     m4.metric("🛡️ Guardrail Tolerance", "Δ ≥ −5.0 pp", delta="vs Fixed Priority SLA")
 
     # ── Empirical Wave 1 Highlight Card ──
     if ql_row is not None and fp_row is not None:
         ql_war_diff = ((fp_row["war"] - ql_row["war"]) / fp_row["war"]) * 100
+        bed_util_str = f"{ql_row['bed_utilization_pct']:.1f}%" if pd.notna(ql_row.get("bed_utilization_pct", float("nan"))) and ql_row.get("bed_utilization_pct", "") != "" else "N/A"
         st.info(
             f"🎯 **Wave 1 Empirical Results:** Tabular Q-Learning achieves **WAR = {ql_row['war']:.4f}** "
-            f"({ql_war_diff:.1f}% reduction vs Fixed Priority baseline {fp_row['war']:.4f}) with "
-            f"**{ql_row['bed_utilization_pct']:.1f}% bed utilisation**, **{ql_row['sla_overall_pct']:.1f}% overall SLA**, "
-            f"and passes the SLA Feasibility Guardrail across all classes (Critical SLA: {ql_row['sla_crit_pct']:.1f}% vs FP {fp_row['sla_crit_pct']:.1f}%). "
-            f"*(Fixed Priority remains the clinical reference baseline; per M2 protocol, candidate policies must preserve per-class SLA within −5.0 pp without claiming unconditional superiority).* "
+            f"({ql_war_diff:.1f}% {'reduction' if ql_war_diff > 0 else 'increase'} vs Fixed Priority baseline {fp_row['war']:.4f}) with "
+            f"**bed utilisation {bed_util_str}**, **{ql_row['sla_overall_pct']:.1f}% overall SLA**, "
+            f"and ❌ **SLA Feasibility Guardrail: Failed** (all 3 seeds infeasible — per-class SLA drops >5 pp below Fixed Priority). "
+            f"*(Fixed Priority remains the clinical reference baseline; per M2 protocol, candidate policies must preserve per-class SLA within −5.0 pp).* "
         )
 
     st.markdown("---")
 
     # ── Compute Delta vs FP and Feasibility Status ──
     if fp_row is not None:
-        df["delta_fp_pct"] = ((df["war"] - fp_row["war"]) / fp_row["war"] * 100).map(lambda v: f"{v:+.1f}%")
+        fp_war_val = fp_row["war"]
+        df["delta_fp_pct"] = df["war"].apply(
+            lambda v: f"{(v - fp_war_val) / fp_war_val * 100:+.1f}%" if pd.notna(v) else "N/A"
+        )
     else:
         df["delta_fp_pct"] = "N/A"
 
     def _feasibility_badge(row):
+        if row["sla_guardrail_pass"] == "Not Evaluated":
+            return "⚠️ Not Evaluated"
         if row["sla_guardrail_pass"] == "Failed":
             return "❌ Infeasible (Guardrail Breach)"
         if row["sla_guardrail_pass"] == "Baseline":
             return "🔵 Clinical Baseline"
-        if row["policy"] in ("q_learning", "dqn", "ppo"):
-            return "✅ Feasible (Wave 1 Empirical)"
+        if row["policy"] in ("q_learning", "dqn", "ppo", "ppo_r3"):
+            return "✅ Feasible (Empirical)"
         return "✅ Feasible"
 
     df["Feasibility"] = df.apply(_feasibility_badge, axis=1)
@@ -813,16 +830,18 @@ def render_policy_comparison():
         try:
             import plotly.graph_objects as go  # type: ignore
 
-            colors = ["#e53935" if t == "Baseline" else "#1565c0" for t in df["Type"]]
+            # Only plot policies with a numeric WAR value
+            df_plot = df_with_war.copy()
+            colors = ["#e53935" if t == "Baseline" else "#1565c0" for t in df_plot["Type"]]
             fig = go.Figure(go.Bar(
-                x=df["Policy"],
-                y=df["war"],
+                x=df_plot["Policy"],
+                y=df_plot["war"],
                 marker_color=colors,
-                text=df["war"].round(4),
+                text=df_plot["war"].round(4),
                 textposition="outside",
                 hovertemplate="<b>%{x}</b><br>WAR: %{y:.4f}<extra></extra>",
             ))
-            fp_war = df.loc[df["policy"] == "fixed_priority", "war"].values
+            fp_war = df_plot.loc[df_plot["policy"] == "fixed_priority", "war"].values
             if len(fp_war):
                 fig.add_hline(
                     y=fp_war[0], line_dash="dash", line_color="#fb8c00",
@@ -841,22 +860,26 @@ def render_policy_comparison():
             )
             st.plotly_chart(fig, use_container_width=True)
             st.caption("🔵 RL Agents &nbsp;|&nbsp; 🔴 Baselines &nbsp;|&nbsp; 🟠 dashed = Fixed Priority reference")
+            if len(df_with_war) < len(df):
+                st.caption("⚠️ DQN (not evaluated in this environment) is excluded from WAR chart.")
         except ImportError:
             st.warning("Install `plotly` for interactive charts: `pip install plotly`")
-            st.bar_chart(df.set_index("Policy")["war"])
+            st.bar_chart(df_with_war.set_index("Policy")["war"])
 
     with tab_sla:
         try:
             import plotly.graph_objects as go  # type: ignore
 
+            # Plot all rows that have SLA data (all evaluated policies)
+            df_sla = df[df["sla_overall_pct"].notna()].copy()
             fig2 = go.Figure()
             for cls, col, color in [("Critical", "sla_crit_pct", "#e53935"),
                                      ("Urgent",   "sla_urg_pct",  "#fb8c00"),
                                      ("Standard", "sla_std_pct",  "#43a047")]:
                 fig2.add_trace(go.Bar(
                     name=cls,
-                    x=df["Policy"],
-                    y=df[col],
+                    x=df_sla["Policy"],
+                    y=df_sla[col],
                     marker_color=color,
                     hovertemplate=f"<b>%{{x}}</b><br>{cls} SLA: %{{y:.1f}}%<extra></extra>",
                 ))
@@ -882,7 +905,7 @@ def render_performance_metrics():
     st.markdown("<h2 class='section-header'>📈 Comprehensive Performance Metrics</h2>",
                 unsafe_allow_html=True)
 
-    df = load_policy_table()
+    df_raw = load_policy_table()
 
     # ── Metric formula cards ──
     col1, col2 = st.columns(2)
@@ -910,31 +933,42 @@ def render_performance_metrics():
 
     st.markdown("---")
 
-    if df is None:
+    if df_raw is None:
         st.info("Run `evaluate_all.py` to populate metrics.")
         return
 
-    df["Policy"] = df["policy"].map(POLICY_DISPLAY_NAMES)
-    df["Type"]   = df["policy"].map(POLICY_TYPES)
+    df = df_raw.copy()
+    df["Policy"] = df["policy"].map(POLICY_DISPLAY_NAMES).fillna(df["policy"])
+    df["Type"]   = df["policy"].map(POLICY_TYPES).fillna("Unknown")
+
+    # For WAR-based selection, only consider rows that have a numeric WAR
+    df_with_war = df[df["war"].notna()].copy()
 
     # ── Top policy metrics ──
-    best_row = df.loc[df["war"].idxmin()]
-    st.subheader(f"🏆 Best Policy: {best_row['Policy']}")
-    mc1, mc2, mc3, mc4, mc5 = st.columns(5)
-    mc1.metric("WAR", f"{best_row['war']:.4f}")
-    mc2.metric("SLA Overall", f"{best_row['sla_overall_pct']:.1f}%")
-    mc3.metric("Bed Utilisation", f"{best_row['bed_utilization_pct']:.1f}%")
-    mc4.metric("Wait Mean", f"{best_row['wait_mean_hours']:.2f} h")
-    mc5.metric("Wait p95", f"{best_row['wait_p95_hours']:.2f} h")
+    best_row = df_with_war.loc[df_with_war["war"].idxmin()] if not df_with_war.empty else None
+    if best_row is not None:
+        st.subheader(f"🏆 Best Policy (by WAR): {best_row['Policy']}")
+        mc1, mc2, mc3, mc4, mc5 = st.columns(5)
+        mc1.metric("WAR", f"{best_row['war']:.4f}")
+        mc2.metric("SLA Overall", f"{best_row['sla_overall_pct']:.1f}%" if pd.notna(best_row.get("sla_overall_pct", float("nan"))) else "N/A")
+        mc3.metric("Bed Utilisation", f"{best_row['bed_utilization_pct']:.1f}%" if pd.notna(best_row.get("bed_utilization_pct", float("nan"))) and best_row.get("bed_utilization_pct", "") != "" else "N/A")
+        mc4.metric("Wait Mean", f"{best_row['wait_mean_hours']:.2f} h" if pd.notna(best_row.get("wait_mean_hours", float("nan"))) and best_row.get("wait_mean_hours", "") != "" else "N/A")
+        mc5.metric("Wait p95", f"{best_row['wait_p95_hours']:.2f} h" if pd.notna(best_row.get("wait_p95_hours", float("nan"))) and best_row.get("wait_p95_hours", "") != "" else "N/A")
+    else:
+        st.info("No evaluated policies available yet.")
 
     st.markdown("---")
 
     # ── SLA Guardrail table ──
     st.subheader("🛡️ SLA Feasibility Guardrail Results")
 
-    fp_row = df[df["policy"] == "fixed_priority"].iloc[0]
+    fp_rows = df_with_war[df_with_war["policy"] == "fixed_priority"]
+    if fp_rows.empty:
+        st.warning("Fixed Priority baseline not found in results — cannot compute guardrail deltas.")
+        return
+    fp_row = fp_rows.iloc[0]
     guard_rows = []
-    for _, row in df.iterrows():
+    for _, row in df_with_war.iterrows():
         passes = []
         for cls, col in [("Critical", "sla_crit_pct"), ("Urgent", "sla_urg_pct"), ("Standard", "sla_std_pct")]:
             diff = row[col] - fp_row[col]
@@ -943,9 +977,9 @@ def render_performance_metrics():
         guard_rows.append({
             "Policy": row["Policy"],
             "Type": row["Type"],
-            "Crit Δ pp": f"{row['sla_crit_pct'] - fp_row['sla_crit_pct']:+.1f}",
-            "Urg Δ pp":  f"{row['sla_urg_pct']  - fp_row['sla_urg_pct']:+.1f}",
-            "Std Δ pp":  f"{row['sla_std_pct']  - fp_row['sla_std_pct']:+.1f}",
+            "Crit Δ pp": f"{row['sla_crit_pct'] - fp_row['sla_crit_pct']:+.1f}" if pd.notna(row.get("sla_crit_pct", float("nan"))) else "N/A",
+            "Urg Δ pp":  f"{row['sla_urg_pct']  - fp_row['sla_urg_pct']:+.1f}"  if pd.notna(row.get("sla_urg_pct",  float("nan"))) else "N/A",
+            "Std Δ pp":  f"{row['sla_std_pct']  - fp_row['sla_std_pct']:+.1f}"  if pd.notna(row.get("sla_std_pct",  float("nan"))) else "N/A",
             "Guardrail": "✅ Pass" if overall else "❌ Fail",
         })
 
@@ -961,7 +995,7 @@ def render_performance_metrics():
     Right-censored wait-times (patients still in-queue at episode end) are excluded from raw
     mean / p95 calculations. The table below shows censoring counts:
     """)
-    cens_df = df[["Policy", "wait_mean_hours", "wait_p95_hours", "n_right_censored"]].rename(columns={
+    cens_df = df_with_war[["Policy", "wait_mean_hours", "wait_p95_hours", "n_right_censored"]].rename(columns={
         "wait_mean_hours": "Mean Wait (h)",
         "wait_p95_hours":  "p95 Wait (h)",
         "n_right_censored": "# Censored",
@@ -1079,8 +1113,9 @@ def render_training_results():
     # Experiment summary
     df = load_policy_table()
     if df is not None:
-        df["Policy"] = df["policy"].map(POLICY_DISPLAY_NAMES)
-        df["Type"]   = df["policy"].map(POLICY_TYPES)
+        df["Policy"] = df["policy"].map(POLICY_DISPLAY_NAMES).fillna(df["policy"])
+        df["Type"]   = df["policy"].map(POLICY_TYPES).fillna("Unknown")
+        df_ranked = df[df["war"].notna()].copy()
 
         st.subheader("📋 Experiment Summary")
         col_e1, col_e2, col_e3 = st.columns(3)
@@ -1090,7 +1125,7 @@ def render_training_results():
                       str(df[(df["Type"] == "RL Agent") & (df["sla_guardrail_pass"] == "Passed")].shape[0]))
 
         st.markdown("#### Rank by WAR (ascending)")
-        rank_df = df[["Policy", "Type", "war", "sla_guardrail_pass"]].sort_values("war").reset_index(drop=True)
+        rank_df = df_ranked[["Policy", "Type", "war", "sla_guardrail_pass"]].sort_values("war").reset_index(drop=True)
         rank_df.index += 1
         rank_df.columns = ["Policy", "Type", "WAR ↓", "Guardrail"]
         st.dataframe(rank_df, use_container_width=True)
