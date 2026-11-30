@@ -28,6 +28,7 @@ from medialloc.training._common import (
     load_scenario_manifest,
     load_training_seed_bounds,
     resolve_env_factory,
+    resolve_training_paths,
     resolve_validation_manifest_for_scenarios,
     run_episode,
 )
@@ -63,10 +64,33 @@ class QLearningTrainConfig:
     E_S_rounded_override: float | None = None
     allow_unfrozen: bool = False
     smoke_test: bool = False
+    environment_config_path: str | None = None
+    rewards_config_path: str | None = None
+    config_dir: str | None = None
+
+
+def _parse_int_episode_budget(raw_budget: Any, *, label: str) -> int:
+    """Parse an integer episode budget strictly, rejecting booleans and non-integers."""
+    if isinstance(raw_budget, bool) or not isinstance(raw_budget, (int, np.integer)):
+        raise ValueError(f"{label} must be an integer, got {raw_budget!r}.")
+    return int(raw_budget)
+
+
+def _is_valid_smoke_episode_budget(train_cfg: QLearningTrainConfig) -> bool:
+    """Return True strictly when `smoke_test=True` has a valid bounded episode budget."""
+    if not train_cfg.smoke_test:
+        return False
+    if train_cfg.num_episodes is None:
+        return True
+    raw = train_cfg.num_episodes
+    if isinstance(raw, bool) or not isinstance(raw, (int, np.integer)):
+        return False
+    episodes = int(raw)
+    return 1 <= episodes <= MAX_SMOKE_TEST_EPISODES
 
 
 def _load_experiments_yaml(path: str | Path) -> dict[str, Any]:
-    cfg_path = Path(path)
+    cfg_path = resolve_training_paths(experiments_config_path=path).experiments_config_path
     if not cfg_path.exists():
         return {}
     with cfg_path.open("r", encoding="utf-8") as handle:
@@ -76,13 +100,26 @@ def _load_experiments_yaml(path: str | Path) -> dict[str, Any]:
 def _resolve_episode_budget_and_agent_cfg(
     train_cfg: QLearningTrainConfig,
     q_learning_cfg: QLearningConfig | None,
+    *,
+    experiments_config_path: str | Path | None = None,
 ) -> tuple[int, QLearningConfig]:
-    exp_yaml = _load_experiments_yaml(train_cfg.experiments_config_path)
+    resolved_exp_path = (
+        experiments_config_path
+        if experiments_config_path is not None
+        else train_cfg.experiments_config_path
+    )
+    exp_yaml = _load_experiments_yaml(resolved_exp_path)
     yaml_ql = dict(exp_yaml.get("q_learning") or {})
     yaml_budget = exp_yaml.get(f"episode_budget_wave{train_cfg.wave}")
 
     if train_cfg.smoke_test:
-        episodes = 5 if train_cfg.num_episodes is None else int(train_cfg.num_episodes)
+        if train_cfg.num_episodes is None:
+            episodes = 5
+        else:
+            episodes = _parse_int_episode_budget(
+                train_cfg.num_episodes,
+                label="Smoke test episode count",
+            )
         if episodes <= 0 or episodes > MAX_SMOKE_TEST_EPISODES:
             raise ValueError(
                 f"Smoke test episode count must be in [1, {MAX_SMOKE_TEST_EPISODES}], got {episodes}."
@@ -104,10 +141,10 @@ def _resolve_episode_budget_and_agent_cfg(
     if resolved_budget is None:
         raise ValueError(
             "Missing episode budget for full-scale Q-Learning training. "
-            f"`episode_budget_wave{train_cfg.wave}` in `{train_cfg.experiments_config_path}` is null "
+            f"`episode_budget_wave{train_cfg.wave}` in `{resolved_exp_path}` is null "
             "and `num_episodes` was not provided. Use `--smoke-test` for bounded smoke tests."
         )
-    episodes = int(resolved_budget)
+    episodes = _parse_int_episode_budget(resolved_budget, label="num_episodes")
     if episodes <= 0:
         raise ValueError(f"num_episodes must be positive, got {episodes}.")
 
@@ -137,19 +174,47 @@ def train_q_learning(
     validation_scenarios: list[dict[str, Any] | int] | None = None,
 ) -> dict[str, Any]:
     """Train masked tabular Q-Learning across fresh randomized episodes."""
-    ensure_freeze_gate(
+    resolved_paths = resolve_training_paths(
         freeze_record_path=train_cfg.freeze_record_path,
-        allow_unfrozen=train_cfg.allow_unfrozen,
-        is_smoke_test=train_cfg.smoke_test,
         calibration_report_path=train_cfg.calibration_report_path,
+        environment_config_path=train_cfg.environment_config_path,
+        rewards_config_path=train_cfg.rewards_config_path,
+        scenarios_config_path=train_cfg.scenarios_config_path,
+        experiments_config_path=train_cfg.experiments_config_path,
+        validation_manifest_path=train_cfg.validation_manifest_path,
+        test_manifest_path=train_cfg.test_manifest_path,
+        config_dir=train_cfg.config_dir,
     )
-    num_episodes, cfg = _resolve_episode_budget_and_agent_cfg(train_cfg, q_learning_cfg)
+    ensure_freeze_gate(
+        freeze_record_path=resolved_paths.freeze_record_path,
+        allow_unfrozen=train_cfg.allow_unfrozen,
+        is_smoke_test=_is_valid_smoke_episode_budget(train_cfg),
+        calibration_report_path=resolved_paths.calibration_report_path,
+        environment_config_path=resolved_paths.environment_config_path,
+        rewards_config_path=resolved_paths.rewards_config_path,
+        scenarios_config_path=resolved_paths.scenarios_config_path,
+        experiments_config_path=resolved_paths.experiments_config_path,
+        validation_manifest_path=resolved_paths.validation_manifest_path,
+        test_manifest_path=resolved_paths.test_manifest_path,
+        config_dir=train_cfg.config_dir,
+    )
+    num_episodes, cfg = _resolve_episode_budget_and_agent_cfg(
+        train_cfg,
+        q_learning_cfg,
+        experiments_config_path=resolved_paths.experiments_config_path,
+    )
 
     agent = QLearningAgent(cfg)
-    seed_min, seed_max = load_training_seed_bounds(train_cfg.scenarios_config_path)
+    seed_min, seed_max = load_training_seed_bounds(resolved_paths.scenarios_config_path)
     excluded = (
-        collect_manifest_seeds(train_cfg.validation_manifest_path, train_cfg.test_manifest_path)
-        | collect_calibration_seeds(train_cfg.freeze_record_path, train_cfg.calibration_report_path)
+        collect_manifest_seeds(
+            resolved_paths.validation_manifest_path,
+            resolved_paths.test_manifest_path,
+        )
+        | collect_calibration_seeds(
+            resolved_paths.freeze_record_path,
+            resolved_paths.calibration_report_path,
+        )
         | {340_001}
     )
     seed_stream = EpisodeSeedStream(
@@ -163,16 +228,20 @@ def train_q_learning(
         env_factory,
         reward_id=train_cfg.reward_id,
         E_S_rounded_override=train_cfg.E_S_rounded_override,
+        config_dir=train_cfg.config_dir,
+        environment_config_path=resolved_paths.environment_config_path,
+        rewards_config_path=resolved_paths.rewards_config_path,
+        scenarios_config_path=resolved_paths.scenarios_config_path,
     )
 
     val_scenarios = validation_scenarios
-    val_path = Path(train_cfg.validation_manifest_path)
+    val_path = resolved_paths.validation_manifest_path
     if val_scenarios is None and val_path.exists():
         val_scenarios = load_scenario_manifest(val_path)
     val_eval_manifest_path = resolve_validation_manifest_for_scenarios(val_scenarios, val_path)
 
     val_manifest_id = load_manifest_id(val_path, train_cfg.validation_manifest_id)
-    test_manifest_id = load_manifest_id(train_cfg.test_manifest_path, train_cfg.test_manifest_id)
+    test_manifest_id = load_manifest_id(resolved_paths.test_manifest_path, train_cfg.test_manifest_id)
 
     run_stem = f"exp{train_cfg.experiment}_{train_cfg.reward_id}_seed{train_cfg.training_run_seed}"
     log_dir = Path(train_cfg.log_dir)

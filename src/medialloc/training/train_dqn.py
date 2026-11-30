@@ -26,6 +26,7 @@ from medialloc.training._common import (
     load_manifest_id,
     load_scenario_manifest,
     resolve_env_factory,
+    resolve_training_paths,
     resolve_validation_manifest_for_scenarios,
     run_episode,
     selection_score,
@@ -58,6 +59,10 @@ class DQNTrainConfig:
     tensorboard_log: str | None = None
     E_S_rounded_override: float | None = None
     allow_unfrozen: bool = False
+    experiments_config_path: str = "configs/experiments.yaml"
+    environment_config_path: str | None = None
+    rewards_config_path: str | None = None
+    config_dir: str | None = None
 
 
 def train_dqn(
@@ -68,11 +73,29 @@ def train_dqn(
     validation_scenarios: list[dict[str, Any] | int] | None = None,
 ) -> dict[str, Any]:
     """Train a masked DQN agent over randomized episodes and select best on validation."""
-    ensure_freeze_gate(
+    resolved_paths = resolve_training_paths(
         freeze_record_path=train_cfg.freeze_record_path,
+        calibration_report_path=train_cfg.calibration_report_path,
+        environment_config_path=train_cfg.environment_config_path,
+        rewards_config_path=train_cfg.rewards_config_path,
+        scenarios_config_path=train_cfg.scenarios_config_path,
+        experiments_config_path=train_cfg.experiments_config_path,
+        validation_manifest_path=train_cfg.validation_manifest_path,
+        test_manifest_path=train_cfg.test_manifest_path,
+        config_dir=train_cfg.config_dir,
+    )
+    ensure_freeze_gate(
+        freeze_record_path=resolved_paths.freeze_record_path,
         allow_unfrozen=train_cfg.allow_unfrozen,
         is_smoke_test=(train_cfg.num_episodes <= 20),
-        calibration_report_path=train_cfg.calibration_report_path,
+        calibration_report_path=resolved_paths.calibration_report_path,
+        environment_config_path=resolved_paths.environment_config_path,
+        rewards_config_path=resolved_paths.rewards_config_path,
+        scenarios_config_path=resolved_paths.scenarios_config_path,
+        experiments_config_path=resolved_paths.experiments_config_path,
+        validation_manifest_path=resolved_paths.validation_manifest_path,
+        test_manifest_path=resolved_paths.test_manifest_path,
+        config_dir=train_cfg.config_dir,
     )
 
     cfg = dqn_cfg or DQNConfig(seed=train_cfg.training_run_seed)
@@ -83,27 +106,31 @@ def train_dqn(
     seed_stream, seed_min, seed_max = build_training_seed_stream(
         training_run_seed=train_cfg.training_run_seed,
         experiment=train_cfg.experiment,
-        scenarios_config_path=train_cfg.scenarios_config_path,
-        validation_manifest_path=train_cfg.validation_manifest_path,
-        test_manifest_path=train_cfg.test_manifest_path,
-        freeze_record_path=train_cfg.freeze_record_path,
-        calibration_report_path=train_cfg.calibration_report_path,
+        scenarios_config_path=resolved_paths.scenarios_config_path,
+        validation_manifest_path=resolved_paths.validation_manifest_path,
+        test_manifest_path=resolved_paths.test_manifest_path,
+        freeze_record_path=resolved_paths.freeze_record_path,
+        calibration_report_path=resolved_paths.calibration_report_path,
     )
     factory = resolve_env_factory(
         env_factory,
         reward_id=train_cfg.reward_id,
         E_S_rounded_override=train_cfg.E_S_rounded_override,
+        config_dir=train_cfg.config_dir,
+        environment_config_path=resolved_paths.environment_config_path,
+        rewards_config_path=resolved_paths.rewards_config_path,
+        scenarios_config_path=resolved_paths.scenarios_config_path,
     )
 
     val_scenarios = validation_scenarios
-    val_path = Path(train_cfg.validation_manifest_path)
+    val_path = resolved_paths.validation_manifest_path
     if val_scenarios is None and val_path.exists():
         val_scenarios = load_scenario_manifest(val_path)
     val_eval_manifest_path = resolve_validation_manifest_for_scenarios(val_scenarios, val_path)
     val_seed_role = "validation" if val_eval_manifest_path is not None else None
 
     val_manifest_id = load_manifest_id(val_path, train_cfg.validation_manifest_id)
-    test_manifest_id = load_manifest_id(train_cfg.test_manifest_path, train_cfg.test_manifest_id)
+    test_manifest_id = load_manifest_id(resolved_paths.test_manifest_path, train_cfg.test_manifest_id)
 
     run_stem = f"exp{train_cfg.experiment}_{train_cfg.reward_id}_seed{train_cfg.training_run_seed}"
     log_csv = Path(train_cfg.log_dir) / f"{run_stem}_episodes.csv"
@@ -311,18 +338,21 @@ def main() -> None:
     parser.add_argument("--experiments-config", default="configs/experiments.yaml")
     args = parser.parse_args()
 
-    if Path(args.experiments_config).exists() and not args.smoke_test:
+    resolved_exp_cfg = resolve_training_paths(
+        experiments_config_path=args.experiments_config,
+    ).experiments_config_path
+    if resolved_exp_cfg.exists() and not args.smoke_test:
         from medialloc.training.run_wave import (
             _validate_resolved_wave_config,
             load_experiments_config,
         )
 
-        exp_cfg = load_experiments_config(args.experiments_config)
+        exp_cfg = load_experiments_config(resolved_exp_cfg)
         _validate_resolved_wave_config(
             exp_cfg,
             wave=1,
             algorithms=["dqn"],
-            config_path=args.experiments_config,
+            config_path=resolved_exp_cfg,
         )
 
     result = train_dqn(
@@ -339,6 +369,7 @@ def main() -> None:
             scenarios_config_path=args.scenarios_config,
             validation_manifest_path=args.val_manifest,
             test_manifest_path=args.test_manifest,
+            experiments_config_path=args.experiments_config,
             tensorboard_log=args.tb_log,
             E_S_rounded_override=args.e_s_rounded_override,
             allow_unfrozen=args.allow_unfrozen,

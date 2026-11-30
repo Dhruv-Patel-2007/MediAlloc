@@ -82,6 +82,20 @@ def _find_config_file(filename: str, explicit_path: Path | None) -> Path:
     )
 
 
+def get_package_root() -> Path:
+    """Return the package/repository root directory configured for `config_loader`."""
+    return _REPO_ROOT
+
+
+def resolve_config_path(
+    filename: str,
+    explicit_path: str | Path | None = None,
+) -> Path:
+    """Resolve a named YAML config file using standard `config_loader` precedence."""
+    explicit = Path(explicit_path) if explicit_path is not None else None
+    return _find_config_file(filename, explicit)
+
+
 def _load_yaml(path: Path) -> dict[str, Any]:
     """Read and parse a YAML file; raise ConfigError on parse failure."""
     try:

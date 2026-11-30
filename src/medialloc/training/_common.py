@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from dataclasses import dataclass
 import hashlib
 import inspect
 import json
@@ -18,6 +19,14 @@ import numpy as np
 import yaml
 
 from medialloc.agents._mask_utils import resolve_action_mask
+from medialloc.config_loader import (
+    ConfigError,
+    get_package_root,
+    load_environment_config,
+    load_rewards_config,
+    load_scenarios_config,
+    resolve_config_path,
+)
 
 DEFAULT_TRAIN_BEDS: tuple[int, ...] = (8, 10, 12)
 DEFAULT_RHO_BOUNDS: dict[str, tuple[float, float]] = {
@@ -30,12 +39,189 @@ DEFAULT_CALIBRATION_SEED_MIN = 300_000
 DEFAULT_CALIBRATION_SEED_MAX = 399_999
 CALIBRATION_ESTIMATOR_SEED = 340_001
 
+DEFAULT_FREEZE_RECORD_PATH = "results/freeze_record.json"
+DEFAULT_CALIBRATION_REPORT_PATH = "results/calibration_report.json"
+DEFAULT_CALIBRATION_MANIFEST_PATH = "data/scenario_manifests/calibration_manifest.json"
+DEFAULT_VALIDATION_MANIFEST_PATH = "data/scenario_manifests/validation_manifest.json"
+DEFAULT_TEST_MANIFEST_PATH = "data/scenario_manifests/test_manifest.json"
+DEFAULT_ENVIRONMENT_CONFIG_PATH = "configs/environment.yaml"
+DEFAULT_SCENARIOS_CONFIG_PATH = "configs/scenarios.yaml"
+DEFAULT_REWARDS_CONFIG_PATH = "configs/rewards.yaml"
+DEFAULT_EXPERIMENTS_CONFIG_PATH = "configs/experiments.yaml"
+
+
+@dataclass(frozen=True)
+class ResolvedTrainingPaths:
+    """Resolved file paths shared between the freeze gate and training entrypoints."""
+
+    freeze_record_path: Path
+    calibration_report_path: Path
+    environment_config_path: Path
+    rewards_config_path: Path
+    scenarios_config_path: Path
+    experiments_config_path: Path
+    validation_manifest_path: Path
+    test_manifest_path: Path
+    calibration_manifest_path: Path | None = None
+
+
+def _is_default_relpath(raw_path: str | Path | None, default_relpath: str) -> bool:
+    """Return True when `raw_path` is None or matches `default_relpath` (not an override)."""
+    if raw_path is None:
+        return True
+    raw_str = str(raw_path)
+    if PureWindowsPath(raw_str).is_absolute() or PurePosixPath(raw_str).is_absolute():
+        return False
+    return raw_str.replace("\\", "/") == default_relpath
+
+
+def _default_repo_root() -> Path:
+    """Return the package/repository root when present, falling back to `Path.cwd()`."""
+    pkg_root = get_package_root()
+    if (pkg_root / "configs").is_dir() or (pkg_root / "src").is_dir():
+        return pkg_root
+    return Path.cwd()
+
+
+def _resolve_config_artifact_path(
+    filename: str,
+    raw_path: str | Path | None,
+    *,
+    default_relpath: str,
+    repo_root: Path | None = None,
+) -> Path:
+    """Resolve a YAML config path identically for training loaders and freeze hashing."""
+    if repo_root is not None:
+        target = default_relpath if raw_path is None else raw_path
+        return _resolve_repo_path(target, repo_root)
+    if _is_default_relpath(raw_path, default_relpath):
+        try:
+            return resolve_config_path(filename, None)
+        except ConfigError:
+            return _default_repo_root() / default_relpath
+    assert raw_path is not None
+    return Path(raw_path)
+
+
+def _resolve_repo_or_override_path(
+    raw_path: str | Path | None,
+    *,
+    default_relpath: str,
+    repo_root: Path | None = None,
+) -> Path:
+    """Resolve a non-YAML artifact/manifest path, preserving explicit overrides."""
+    if repo_root is not None:
+        target = default_relpath if raw_path is None else raw_path
+        return _resolve_repo_path(target, repo_root)
+    if _is_default_relpath(raw_path, default_relpath):
+        pkg_candidate = _default_repo_root() / default_relpath
+        if pkg_candidate.exists():
+            return pkg_candidate
+        cwd_candidate = Path.cwd() / default_relpath
+        if cwd_candidate.exists():
+            return cwd_candidate
+        return pkg_candidate
+    assert raw_path is not None
+    return Path(raw_path)
+
+
+def resolve_training_paths(
+    *,
+    freeze_record_path: str | Path = DEFAULT_FREEZE_RECORD_PATH,
+    calibration_report_path: str | Path | None = DEFAULT_CALIBRATION_REPORT_PATH,
+    calibration_manifest_path: str | Path | None = None,
+    environment_config_path: str | Path | None = None,
+    rewards_config_path: str | Path | None = None,
+    scenarios_config_path: str | Path | None = DEFAULT_SCENARIOS_CONFIG_PATH,
+    experiments_config_path: str | Path | None = DEFAULT_EXPERIMENTS_CONFIG_PATH,
+    validation_manifest_path: str | Path | None = DEFAULT_VALIDATION_MANIFEST_PATH,
+    test_manifest_path: str | Path | None = DEFAULT_TEST_MANIFEST_PATH,
+    config_dir: str | Path | None = None,
+    repo_root: str | Path | None = None,
+) -> ResolvedTrainingPaths:
+    """Resolve all config, manifest, and freeze artifact paths once for both gate and training."""
+    resolved_root = Path(repo_root) if repo_root is not None else None
+    env_arg = environment_config_path
+    rew_arg = rewards_config_path
+    sc_arg = scenarios_config_path
+    if config_dir is not None:
+        cfg_dir_path = Path(config_dir)
+        if env_arg is None or _is_default_relpath(env_arg, DEFAULT_ENVIRONMENT_CONFIG_PATH):
+            env_arg = cfg_dir_path / "environment.yaml"
+        if rew_arg is None or _is_default_relpath(rew_arg, DEFAULT_REWARDS_CONFIG_PATH):
+            rew_arg = cfg_dir_path / "rewards.yaml"
+        if sc_arg is None or _is_default_relpath(sc_arg, DEFAULT_SCENARIOS_CONFIG_PATH):
+            sc_arg = cfg_dir_path / "scenarios.yaml"
+
+    cal_report_resolved = _resolve_repo_or_override_path(
+        calibration_report_path,
+        default_relpath=DEFAULT_CALIBRATION_REPORT_PATH,
+        repo_root=resolved_root,
+    )
+    cal_manifest_resolved = (
+        _resolve_repo_or_override_path(
+            calibration_manifest_path,
+            default_relpath=DEFAULT_CALIBRATION_MANIFEST_PATH,
+            repo_root=resolved_root,
+        )
+        if calibration_manifest_path is not None
+        else None
+    )
+
+    return ResolvedTrainingPaths(
+        freeze_record_path=_resolve_repo_or_override_path(
+            freeze_record_path,
+            default_relpath=DEFAULT_FREEZE_RECORD_PATH,
+            repo_root=resolved_root,
+        ),
+        calibration_report_path=cal_report_resolved,
+        calibration_manifest_path=cal_manifest_resolved,
+        environment_config_path=_resolve_config_artifact_path(
+            "environment.yaml",
+            env_arg,
+            default_relpath=DEFAULT_ENVIRONMENT_CONFIG_PATH,
+            repo_root=resolved_root,
+        ),
+        rewards_config_path=_resolve_config_artifact_path(
+            "rewards.yaml",
+            rew_arg,
+            default_relpath=DEFAULT_REWARDS_CONFIG_PATH,
+            repo_root=resolved_root,
+        ),
+        scenarios_config_path=_resolve_config_artifact_path(
+            "scenarios.yaml",
+            sc_arg,
+            default_relpath=DEFAULT_SCENARIOS_CONFIG_PATH,
+            repo_root=resolved_root,
+        ),
+        experiments_config_path=_resolve_config_artifact_path(
+            "experiments.yaml",
+            experiments_config_path,
+            default_relpath=DEFAULT_EXPERIMENTS_CONFIG_PATH,
+            repo_root=resolved_root,
+        ),
+        validation_manifest_path=_resolve_repo_or_override_path(
+            validation_manifest_path,
+            default_relpath=DEFAULT_VALIDATION_MANIFEST_PATH,
+            repo_root=resolved_root,
+        ),
+        test_manifest_path=_resolve_repo_or_override_path(
+            test_manifest_path,
+            default_relpath=DEFAULT_TEST_MANIFEST_PATH,
+            repo_root=resolved_root,
+        ),
+    )
+
 
 def load_training_seed_bounds(
-    scenarios_config_path: str | Path = "configs/scenarios.yaml",
+    scenarios_config_path: str | Path = DEFAULT_SCENARIOS_CONFIG_PATH,
 ) -> tuple[int, int]:
     """Read `(training_seed_min, training_seed_max)` from `configs/scenarios.yaml` if present."""
-    path = Path(scenarios_config_path)
+    path = _resolve_config_artifact_path(
+        "scenarios.yaml",
+        scenarios_config_path,
+        default_relpath=DEFAULT_SCENARIOS_CONFIG_PATH,
+    )
     if not path.exists():
         return DEFAULT_TRAINING_SEED_MIN, DEFAULT_TRAINING_SEED_MAX
     with path.open("r", encoding="utf-8") as handle:
@@ -46,10 +232,14 @@ def load_training_seed_bounds(
 
 
 def load_calibration_seed_bounds(
-    scenarios_config_path: str | Path = "configs/scenarios.yaml",
+    scenarios_config_path: str | Path = DEFAULT_SCENARIOS_CONFIG_PATH,
 ) -> tuple[int, int]:
     """Read `(calibration_seed_min, calibration_seed_max)` from `configs/scenarios.yaml` if present."""
-    path = Path(scenarios_config_path)
+    path = _resolve_config_artifact_path(
+        "scenarios.yaml",
+        scenarios_config_path,
+        default_relpath=DEFAULT_SCENARIOS_CONFIG_PATH,
+    )
     if not path.exists():
         return DEFAULT_CALIBRATION_SEED_MIN, DEFAULT_CALIBRATION_SEED_MAX
     with path.open("r", encoding="utf-8") as handle:
@@ -63,23 +253,60 @@ def build_training_seed_stream(
     *,
     training_run_seed: int,
     experiment: str,
-    scenarios_config_path: str | Path = "configs/scenarios.yaml",
+    scenarios_config_path: str | Path = DEFAULT_SCENARIOS_CONFIG_PATH,
     validation_manifest_path: str | Path | None = None,
     test_manifest_path: str | Path | None = None,
     freeze_record_path: str | Path | None = None,
     calibration_report_path: str | Path | None = None,
 ) -> tuple[EpisodeSeedStream, int, int]:
     """Construct a tier-isolated training `EpisodeSeedStream` excluding manifest and calibration seeds."""
-    seed_min, seed_max = load_training_seed_bounds(scenarios_config_path)
-    cal_min, cal_max = load_calibration_seed_bounds(scenarios_config_path)
+    resolved_sc = _resolve_config_artifact_path(
+        "scenarios.yaml",
+        scenarios_config_path,
+        default_relpath=DEFAULT_SCENARIOS_CONFIG_PATH,
+    )
+    resolved_val = (
+        _resolve_repo_or_override_path(
+            validation_manifest_path,
+            default_relpath=DEFAULT_VALIDATION_MANIFEST_PATH,
+        )
+        if validation_manifest_path is not None
+        else None
+    )
+    resolved_test = (
+        _resolve_repo_or_override_path(
+            test_manifest_path,
+            default_relpath=DEFAULT_TEST_MANIFEST_PATH,
+        )
+        if test_manifest_path is not None
+        else None
+    )
+    resolved_freeze = (
+        _resolve_repo_or_override_path(
+            freeze_record_path,
+            default_relpath=DEFAULT_FREEZE_RECORD_PATH,
+        )
+        if freeze_record_path is not None
+        else None
+    )
+    resolved_cal = (
+        _resolve_repo_or_override_path(
+            calibration_report_path,
+            default_relpath=DEFAULT_CALIBRATION_REPORT_PATH,
+        )
+        if calibration_report_path is not None
+        else None
+    )
+    seed_min, seed_max = load_training_seed_bounds(resolved_sc)
+    cal_min, cal_max = load_calibration_seed_bounds(resolved_sc)
     if seed_min <= cal_max and cal_min <= seed_max:
         raise ValueError(
             f"Training seed range [{seed_min}, {seed_max}] overlaps "
             f"calibration seed range [{cal_min}, {cal_max}]."
         )
     excluded = (
-        collect_manifest_seeds(validation_manifest_path, test_manifest_path)
-        | collect_calibration_seeds(freeze_record_path, calibration_report_path)
+        collect_manifest_seeds(resolved_val, resolved_test)
+        | collect_calibration_seeds(resolved_freeze, resolved_cal)
         | {CALIBRATION_ESTIMATOR_SEED}
     )
     stream = EpisodeSeedStream(
@@ -218,12 +445,12 @@ _SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _REQUIRED_PRIORITY_CLASSES: tuple[str, ...] = ("critical", "urgent", "standard")
 _ARTIFACT_HASH_PATH_MAP: dict[str, str] = {
-    "validation_manifest_sha256": "data/scenario_manifests/validation_manifest.json",
-    "test_manifest_sha256": "data/scenario_manifests/test_manifest.json",
-    "environment_config_sha256": "configs/environment.yaml",
-    "scenarios_config_sha256": "configs/scenarios.yaml",
-    "rewards_config_sha256": "configs/rewards.yaml",
-    "experiments_config_sha256": "configs/experiments.yaml",
+    "validation_manifest_sha256": DEFAULT_VALIDATION_MANIFEST_PATH,
+    "test_manifest_sha256": DEFAULT_TEST_MANIFEST_PATH,
+    "environment_config_sha256": DEFAULT_ENVIRONMENT_CONFIG_PATH,
+    "scenarios_config_sha256": DEFAULT_SCENARIOS_CONFIG_PATH,
+    "rewards_config_sha256": DEFAULT_REWARDS_CONFIG_PATH,
+    "experiments_config_sha256": DEFAULT_EXPERIMENTS_CONFIG_PATH,
 }
 
 
@@ -322,6 +549,12 @@ def _validate_freeze_record_contents(
     calibration_report_path: str | Path | None = None,
     calibration_manifest_path: str | Path | None = None,
     environment_config_path: str | Path | None = None,
+    rewards_config_path: str | Path | None = None,
+    scenarios_config_path: str | Path | None = None,
+    experiments_config_path: str | Path | None = None,
+    validation_manifest_path: str | Path | None = None,
+    test_manifest_path: str | Path | None = None,
+    config_dir: str | Path | None = None,
     verify_git_commit: bool = True,
 ) -> dict[str, Any]:
     """Validate freeze certification, commit SHA, calibration parity, config parity, and SHA-256 hashes."""
@@ -339,7 +572,7 @@ def _validate_freeze_record_contents(
             "Mandatory Freeze Gate failed: `frozen_integration_commit_sha` must be a 40-char hex SHA-1."
         )
 
-    base_root = repo_root if repo_root is not None else Path.cwd()
+    base_root = repo_root if repo_root is not None else _default_repo_root()
     if verify_git_commit:
         _verify_git_commit_exists(commit_sha, base_root)
 
@@ -392,30 +625,82 @@ def _validate_freeze_record_contents(
                 f"Mandatory Freeze Gate failed: invalid SHA-256 hex for artifact `{key}`."
             )
 
-    raw_cal_report = _resolve_repo_path(
-        calibration_report_path
+    env_override = environment_config_path
+    rew_override = rewards_config_path
+    sc_override = scenarios_config_path
+    if config_dir is not None:
+        cfg_dir_path = Path(config_dir)
+        if env_override is None:
+            env_override = cfg_dir_path / "environment.yaml"
+        if rew_override is None:
+            rew_override = cfg_dir_path / "rewards.yaml"
+        if sc_override is None:
+            sc_override = cfg_dir_path / "scenarios.yaml"
+
+    raw_cal_report = (
+        _resolve_repo_or_override_path(
+            calibration_report_path,
+            default_relpath=DEFAULT_CALIBRATION_REPORT_PATH,
+            repo_root=repo_root,
+        )
         if calibration_report_path is not None
-        else str(record.get("calibration_report_path", "results/calibration_report.json")),
-        base_root,
+        else _resolve_repo_path(
+            str(record.get("calibration_report_path", DEFAULT_CALIBRATION_REPORT_PATH)),
+            base_root,
+        )
     )
-    raw_cal_manifest = _resolve_repo_path(
-        calibration_manifest_path
+    raw_cal_manifest = (
+        _resolve_repo_or_override_path(
+            calibration_manifest_path,
+            default_relpath=DEFAULT_CALIBRATION_MANIFEST_PATH,
+            repo_root=repo_root,
+        )
         if calibration_manifest_path is not None
-        else str(record.get("calibration_manifest_path", "data/scenario_manifests/calibration_manifest.json")),
-        base_root,
+        else _resolve_repo_path(
+            str(record.get("calibration_manifest_path", DEFAULT_CALIBRATION_MANIFEST_PATH)),
+            base_root,
+        )
     )
-    env_cfg_path = _resolve_repo_path(
-        environment_config_path if environment_config_path is not None else "configs/environment.yaml",
-        base_root,
+    env_cfg_path = _resolve_config_artifact_path(
+        "environment.yaml",
+        env_override,
+        default_relpath=DEFAULT_ENVIRONMENT_CONFIG_PATH,
+        repo_root=repo_root,
     )
 
     artifact_paths: dict[str, Path] = {
-        key: _resolve_repo_path(rel_p, base_root)
-        for key, rel_p in _ARTIFACT_HASH_PATH_MAP.items()
+        "validation_manifest_sha256": _resolve_repo_or_override_path(
+            validation_manifest_path,
+            default_relpath=DEFAULT_VALIDATION_MANIFEST_PATH,
+            repo_root=repo_root,
+        ),
+        "test_manifest_sha256": _resolve_repo_or_override_path(
+            test_manifest_path,
+            default_relpath=DEFAULT_TEST_MANIFEST_PATH,
+            repo_root=repo_root,
+        ),
+        "environment_config_sha256": env_cfg_path,
+        "scenarios_config_sha256": _resolve_config_artifact_path(
+            "scenarios.yaml",
+            sc_override,
+            default_relpath=DEFAULT_SCENARIOS_CONFIG_PATH,
+            repo_root=repo_root,
+        ),
+        "rewards_config_sha256": _resolve_config_artifact_path(
+            "rewards.yaml",
+            rew_override,
+            default_relpath=DEFAULT_REWARDS_CONFIG_PATH,
+            repo_root=repo_root,
+        ),
+        "experiments_config_sha256": _resolve_config_artifact_path(
+            "experiments.yaml",
+            experiments_config_path,
+            default_relpath=DEFAULT_EXPERIMENTS_CONFIG_PATH,
+            repo_root=repo_root,
+        ),
+        "calibration_report_sha256": raw_cal_report,
+        "calibration_manifest_sha256": raw_cal_manifest,
     }
-    artifact_paths["environment_config_sha256"] = env_cfg_path
-    artifact_paths["calibration_report_sha256"] = raw_cal_report
-    artifact_paths["calibration_manifest_sha256"] = raw_cal_manifest
 
     for key, expected_hash in artifact_hashes.items():
         target = artifact_paths.get(key)
@@ -506,13 +791,19 @@ def _validate_freeze_record_contents(
 
 
 def ensure_freeze_gate(
-    freeze_record_path: str | Path = "results/freeze_record.json",
+    freeze_record_path: str | Path = DEFAULT_FREEZE_RECORD_PATH,
     allow_unfrozen: bool = False,
     *,
     is_smoke_test: bool = False,
     calibration_report_path: str | Path | None = None,
     calibration_manifest_path: str | Path | None = None,
     environment_config_path: str | Path | None = None,
+    rewards_config_path: str | Path | None = None,
+    scenarios_config_path: str | Path | None = None,
+    experiments_config_path: str | Path | None = None,
+    validation_manifest_path: str | Path | None = None,
+    test_manifest_path: str | Path | None = None,
+    config_dir: str | Path | None = None,
     repo_root: str | Path | None = None,
     verify_git_commit: bool = True,
 ) -> dict[str, Any] | None:
@@ -531,11 +822,15 @@ def ensure_freeze_gate(
     if allow_unfrozen and is_smoke_test:
         return None
 
-    path = Path(freeze_record_path)
+    resolved_root = Path(repo_root) if repo_root is not None else None
+    path = _resolve_repo_or_override_path(
+        freeze_record_path,
+        default_relpath=DEFAULT_FREEZE_RECORD_PATH,
+        repo_root=resolved_root,
+    )
     if path.exists():
         with path.open("r", encoding="utf-8") as handle:
             record = json.load(handle)
-        resolved_root = Path(repo_root) if repo_root is not None else None
         return _validate_freeze_record_contents(
             record,
             freeze_path=path,
@@ -543,6 +838,12 @@ def ensure_freeze_gate(
             calibration_report_path=calibration_report_path,
             calibration_manifest_path=calibration_manifest_path,
             environment_config_path=environment_config_path,
+            rewards_config_path=rewards_config_path,
+            scenarios_config_path=scenarios_config_path,
+            experiments_config_path=experiments_config_path,
+            validation_manifest_path=validation_manifest_path,
+            test_manifest_path=test_manifest_path,
+            config_dir=config_dir,
             verify_git_commit=verify_git_commit,
         )
 
@@ -649,6 +950,9 @@ def resolve_env_factory(
     E_S_rounded_override: float | None = None,
     manifest_path: str | Path | None = None,
     config_dir: str | Path | None = None,
+    environment_config_path: str | Path | None = None,
+    rewards_config_path: str | Path | None = None,
+    scenarios_config_path: str | Path | None = None,
     seed_role: str | None = None,
 ) -> Callable[..., gym.Env]:
     """Return `env_factory` or lazily resolve Member 1's environment factory."""
@@ -674,6 +978,13 @@ def resolve_env_factory(
                     "config_dir": str(config_dir) if config_dir is not None else None,
                     "seed_role": seed_role,
                 }
+                if config_dir is None:
+                    if environment_config_path is not None and "env_config" not in kwargs:
+                        defaults["env_config"] = load_environment_config(Path(environment_config_path))
+                    if rewards_config_path is not None and "rewards_config" not in kwargs:
+                        defaults["rewards_config"] = load_rewards_config(Path(rewards_config_path))
+                    if scenarios_config_path is not None and "scenarios_config" not in kwargs:
+                        defaults["scenarios_config"] = load_scenarios_config(Path(scenarios_config_path))
                 return call_env_factory(candidate, **{**defaults, **kwargs})
 
             return _factory

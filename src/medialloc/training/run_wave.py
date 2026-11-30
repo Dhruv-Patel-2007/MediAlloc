@@ -18,9 +18,11 @@ from medialloc.agents._mask_utils import resolve_action_mask
 from medialloc.agents.dqn import DQNAgent, DQNConfig
 from medialloc.agents.ppo import MaskablePPOAgent, PPOConfig
 from medialloc.training._common import (
+    ResolvedTrainingPaths,
     ensure_freeze_gate,
     reset_with_optional_options,
     resolve_env_factory,
+    resolve_training_paths,
 )
 from medialloc.training.train_dqn import DQNTrainConfig, train_dqn
 from medialloc.training.train_ppo import PPOTrainConfig, train_ppo
@@ -33,7 +35,7 @@ def load_experiments_config(config_path: str | Path | None) -> dict[str, Any]:
     """Load `configs/experiments.yaml` if present, otherwise return empty defaults."""
     if config_path is None:
         return {}
-    path = Path(config_path)
+    path = resolve_training_paths(experiments_config_path=config_path).experiments_config_path
     if not path.exists():
         return {}
     with path.open("r", encoding="utf-8") as handle:
@@ -258,6 +260,9 @@ def _train_single_run(
     E_S_rounded_override: float | None = None,
     allow_unfrozen: bool = False,
     smoke_test: bool = False,
+    environment_config_path: str | Path | None = None,
+    rewards_config_path: str | Path | None = None,
+    config_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     wave_budget = config.get(f"episode_budget_wave{wave}")
     if algorithm == "q_learning":
@@ -295,6 +300,14 @@ def _train_single_run(
         else:
             ql_cfg = QLearningConfig.from_dict({**ql_cfg_kwargs, "seed": seed})
 
+        extra_ql_cfg: dict[str, Any] = {}
+        if environment_config_path is not None:
+            extra_ql_cfg["environment_config_path"] = str(environment_config_path)
+        if rewards_config_path is not None:
+            extra_ql_cfg["rewards_config_path"] = str(rewards_config_path)
+        if config_dir is not None:
+            extra_ql_cfg["config_dir"] = str(config_dir)
+
         return train_q_learning(
             QLearningTrainConfig(
                 experiment=experiment,
@@ -314,6 +327,7 @@ def _train_single_run(
                 E_S_rounded_override=E_S_rounded_override,
                 allow_unfrozen=allow_unfrozen,
                 smoke_test=ql_smoke,
+                **extra_ql_cfg,
             ),
             q_learning_cfg=ql_cfg,
             env_factory=env_factory,
@@ -355,6 +369,14 @@ def _train_single_run(
                 tensorboard_log=tb_dir,
                 E_S_rounded_override=E_S_rounded_override,
                 allow_unfrozen=allow_unfrozen,
+                experiments_config_path=str(experiments_config_path),
+                environment_config_path=(
+                    str(environment_config_path) if environment_config_path is not None else None
+                ),
+                rewards_config_path=(
+                    str(rewards_config_path) if rewards_config_path is not None else None
+                ),
+                config_dir=str(config_dir) if config_dir is not None else None,
             ),
             dqn_cfg=dqn_cfg,
             env_factory=env_factory,
@@ -387,6 +409,14 @@ def _train_single_run(
                 tensorboard_log=tb_dir,
                 E_S_rounded_override=E_S_rounded_override,
                 allow_unfrozen=allow_unfrozen,
+                experiments_config_path=str(experiments_config_path),
+                environment_config_path=(
+                    str(environment_config_path) if environment_config_path is not None else None
+                ),
+                rewards_config_path=(
+                    str(rewards_config_path) if rewards_config_path is not None else None
+                ),
+                config_dir=str(config_dir) if config_dir is not None else None,
             ),
             ppo_cfg=ppo_cfg,
             env_factory=env_factory,
@@ -408,11 +438,78 @@ def _is_smoke_budget_config(
     if config_path is not None:
         return False
     wave_budget = cfg.get(f"episode_budget_wave{wave}")
+    ql_eps = (cfg.get("q_learning") or {}).get("num_episodes", wave_budget)
     dqn_eps = (cfg.get("dqn") or {}).get("num_episodes", wave_budget)
     ppo_steps = (cfg.get("ppo") or {}).get("total_timesteps")
-    dqn_ok = dqn_eps is None or int(dqn_eps) <= 20
-    ppo_ok = ppo_steps is None or int(ppo_steps) <= 2000
-    return dqn_ok and ppo_ok
+    ql_ok = ql_eps is None or (not isinstance(ql_eps, bool) and 1 <= int(ql_eps) <= 10)
+    dqn_ok = dqn_eps is None or (not isinstance(dqn_eps, bool) and 1 <= int(dqn_eps) <= 20)
+    ppo_ok = ppo_steps is None or (not isinstance(ppo_steps, bool) and 1 <= int(ppo_steps) <= 2000)
+    return ql_ok and dqn_ok and ppo_ok
+
+
+def _wave_algos_within_smoke_limits(
+    cfg: dict[str, Any],
+    wave: int,
+    algorithms: Iterable[AlgorithmName],
+) -> bool:
+    """Return True strictly when every selected algorithm's budget stays within smoke caps."""
+    wave_budget = cfg.get(f"episode_budget_wave{wave}")
+    for algo in algorithms:
+        section = dict(cfg.get(algo) or {})
+        if algo == "q_learning":
+            raw = section.get("num_episodes", wave_budget)
+            if raw is not None and (
+                isinstance(raw, bool)
+                or not isinstance(raw, (int, np.integer))
+                or not (1 <= int(raw) <= 10)
+            ):
+                return False
+        elif algo == "dqn":
+            raw = section.get("num_episodes", wave_budget)
+            eps = raw if raw is not None else 1_500
+            if (
+                isinstance(eps, bool)
+                or not isinstance(eps, (int, np.integer))
+                or not (1 <= int(eps) <= 20)
+            ):
+                return False
+        elif algo == "ppo":
+            default_ppo = (
+                int(wave_budget) * 400
+                if wave_budget is not None and not isinstance(wave_budget, bool)
+                else 600_000
+            )
+            raw = section.get("total_timesteps", default_ppo)
+            if (
+                isinstance(raw, bool)
+                or not isinstance(raw, (int, np.integer))
+                or not (1 <= int(raw) <= 2000)
+            ):
+                return False
+    return True
+
+
+def _enforce_wave_freeze_gate(
+    resolved_paths: ResolvedTrainingPaths,
+    *,
+    allow_unfrozen: bool,
+    effective_smoke_test: bool,
+    config_dir: str | Path | None = None,
+) -> None:
+    """Verify the freeze gate against the exact resolved paths that wave training will load."""
+    ensure_freeze_gate(
+        freeze_record_path=resolved_paths.freeze_record_path,
+        allow_unfrozen=allow_unfrozen,
+        is_smoke_test=effective_smoke_test,
+        calibration_report_path=resolved_paths.calibration_report_path,
+        environment_config_path=resolved_paths.environment_config_path,
+        rewards_config_path=resolved_paths.rewards_config_path,
+        scenarios_config_path=resolved_paths.scenarios_config_path,
+        experiments_config_path=resolved_paths.experiments_config_path,
+        validation_manifest_path=resolved_paths.validation_manifest_path,
+        test_manifest_path=resolved_paths.test_manifest_path,
+        config_dir=config_dir,
+    )
 
 
 def run_wave(
@@ -436,16 +533,34 @@ def run_wave(
     E_S_rounded_override: float | None = None,
     allow_unfrozen: bool = False,
     smoke_test: bool = False,
+    environment_config_path: str | Path | None = None,
+    rewards_config_path: str | Path | None = None,
+    config_dir: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """Execute Wave 1 (Exp A/R1), Wave 2 (Exp A/R2+R3), or Wave 3 (Exp B/R1)."""
-    cfg = _merge_experiments_config(load_experiments_config(config_path), config_override)
+    resolved_paths = resolve_training_paths(
+        freeze_record_path=freeze_record_path,
+        calibration_report_path=calibration_report_path,
+        environment_config_path=environment_config_path,
+        rewards_config_path=rewards_config_path,
+        scenarios_config_path=scenarios_config_path,
+        experiments_config_path=config_path,
+        validation_manifest_path=validation_manifest_path,
+        test_manifest_path=test_manifest_path,
+        config_dir=config_dir,
+    )
+    loaded_exp_cfg = (
+        load_experiments_config(resolved_paths.experiments_config_path)
+        if config_path is not None
+        else {}
+    )
+    cfg = _merge_experiments_config(loaded_exp_cfg, config_override)
     yaml_seeds = cfg.get(f"wave{wave}_training_run_seeds") or cfg.get("seeds") or DEFAULT_SEEDS
     run_seeds = [int(s) for s in (seeds or yaml_seeds)]
-    exp_cfg_path = config_path if config_path is not None else "configs/experiments.yaml"
-    yaml_active = config_path is not None and Path(config_path).exists()
-    effective_smoke_test = smoke_test or _is_smoke_budget_config(
-        cfg, wave, config_path=config_path
-    )
+    exp_cfg_path = resolved_paths.experiments_config_path
+    yaml_active = config_path is not None and exp_cfg_path.exists()
+    env_override_arg = resolved_paths.environment_config_path if environment_config_path is not None else None
+    rew_override_arg = resolved_paths.rewards_config_path if rewards_config_path is not None else None
     results: list[dict[str, Any]] = []
 
     if wave == 1:
@@ -462,11 +577,14 @@ def run_wave(
                 algorithms=wave_algos,
                 config_path=exp_cfg_path,
             )
-        ensure_freeze_gate(
-            freeze_record_path=freeze_record_path,
+        effective_smoke_test = (
+            smoke_test and _wave_algos_within_smoke_limits(cfg, wave, wave_algos)
+        ) or _is_smoke_budget_config(cfg, wave, config_path=config_path)
+        _enforce_wave_freeze_gate(
+            resolved_paths,
             allow_unfrozen=allow_unfrozen,
-            is_smoke_test=effective_smoke_test,
-            calibration_report_path=calibration_report_path,
+            effective_smoke_test=effective_smoke_test,
+            config_dir=config_dir,
         )
         for algo in wave_algos:
             for seed in run_seeds:
@@ -480,18 +598,21 @@ def run_wave(
                         wave=wave,
                         env_factory=env_factory,
                         validation_scenarios=validation_scenarios,
-                        validation_manifest_path=validation_manifest_path,
-                        test_manifest_path=test_manifest_path,
-                        scenarios_config_path=scenarios_config_path,
+                        validation_manifest_path=resolved_paths.validation_manifest_path,
+                        test_manifest_path=resolved_paths.test_manifest_path,
+                        scenarios_config_path=resolved_paths.scenarios_config_path,
                         experiments_config_path=exp_cfg_path,
-                        freeze_record_path=freeze_record_path,
-                        calibration_report_path=calibration_report_path,
+                        freeze_record_path=resolved_paths.freeze_record_path,
+                        calibration_report_path=resolved_paths.calibration_report_path,
                         output_root=output_root,
                         log_root=log_root,
                         tensorboard_log=tensorboard_log,
                         E_S_rounded_override=E_S_rounded_override,
                         allow_unfrozen=allow_unfrozen,
                         smoke_test=smoke_test,
+                        environment_config_path=env_override_arg,
+                        rewards_config_path=rew_override_arg,
+                        config_dir=config_dir,
                     )
                 )
         return results
@@ -504,11 +625,14 @@ def run_wave(
                 algorithms=[selected_algorithm],
                 config_path=exp_cfg_path,
             )
-        ensure_freeze_gate(
-            freeze_record_path=freeze_record_path,
+        effective_smoke_test = (
+            smoke_test and _wave_algos_within_smoke_limits(cfg, wave, [selected_algorithm])
+        ) or _is_smoke_budget_config(cfg, wave, config_path=config_path)
+        _enforce_wave_freeze_gate(
+            resolved_paths,
             allow_unfrozen=allow_unfrozen,
-            is_smoke_test=effective_smoke_test,
-            calibration_report_path=calibration_report_path,
+            effective_smoke_test=effective_smoke_test,
+            config_dir=config_dir,
         )
         for reward_id in ("R2", "R3"):
             for seed in run_seeds:
@@ -522,18 +646,21 @@ def run_wave(
                         wave=wave,
                         env_factory=env_factory,
                         validation_scenarios=validation_scenarios,
-                        validation_manifest_path=validation_manifest_path,
-                        test_manifest_path=test_manifest_path,
-                        scenarios_config_path=scenarios_config_path,
+                        validation_manifest_path=resolved_paths.validation_manifest_path,
+                        test_manifest_path=resolved_paths.test_manifest_path,
+                        scenarios_config_path=resolved_paths.scenarios_config_path,
                         experiments_config_path=exp_cfg_path,
-                        freeze_record_path=freeze_record_path,
-                        calibration_report_path=calibration_report_path,
+                        freeze_record_path=resolved_paths.freeze_record_path,
+                        calibration_report_path=resolved_paths.calibration_report_path,
                         output_root=output_root,
                         log_root=log_root,
                         tensorboard_log=tensorboard_log,
                         E_S_rounded_override=E_S_rounded_override,
                         allow_unfrozen=allow_unfrozen,
                         smoke_test=smoke_test,
+                        environment_config_path=env_override_arg,
+                        rewards_config_path=rew_override_arg,
+                        config_dir=config_dir,
                     )
                 )
         return results
@@ -546,11 +673,14 @@ def run_wave(
                 algorithms=[selected_algorithm],
                 config_path=exp_cfg_path,
             )
-        ensure_freeze_gate(
-            freeze_record_path=freeze_record_path,
+        effective_smoke_test = (
+            smoke_test and _wave_algos_within_smoke_limits(cfg, wave, [selected_algorithm])
+        ) or _is_smoke_budget_config(cfg, wave, config_path=config_path)
+        _enforce_wave_freeze_gate(
+            resolved_paths,
             allow_unfrozen=allow_unfrozen,
-            is_smoke_test=effective_smoke_test,
-            calibration_report_path=calibration_report_path,
+            effective_smoke_test=effective_smoke_test,
+            config_dir=config_dir,
         )
         for seed in run_seeds:
             results.append(
@@ -563,18 +693,21 @@ def run_wave(
                     wave=wave,
                     env_factory=env_factory,
                     validation_scenarios=validation_scenarios,
-                    validation_manifest_path=validation_manifest_path,
-                    test_manifest_path=test_manifest_path,
-                    scenarios_config_path=scenarios_config_path,
+                    validation_manifest_path=resolved_paths.validation_manifest_path,
+                    test_manifest_path=resolved_paths.test_manifest_path,
+                    scenarios_config_path=resolved_paths.scenarios_config_path,
                     experiments_config_path=exp_cfg_path,
-                    freeze_record_path=freeze_record_path,
-                    calibration_report_path=calibration_report_path,
+                    freeze_record_path=resolved_paths.freeze_record_path,
+                    calibration_report_path=resolved_paths.calibration_report_path,
                     output_root=output_root,
                     log_root=log_root,
                     tensorboard_log=tensorboard_log,
                     E_S_rounded_override=E_S_rounded_override,
                     allow_unfrozen=allow_unfrozen,
                     smoke_test=smoke_test,
+                    environment_config_path=env_override_arg,
+                    rewards_config_path=rew_override_arg,
+                    config_dir=config_dir,
                 )
             )
         return results

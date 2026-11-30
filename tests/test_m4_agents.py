@@ -1893,3 +1893,839 @@ def test_hardened_freeze_gate_validation_and_smoke_restriction(tmp_path: Path) -
         verify_git_commit=False,
     )
     assert verified_mixed is not None and verified_mixed["freeze_certified"] is True
+
+
+def _build_full_artifact_freeze_fixture(
+    root: Path,
+    *,
+    env_text: str | None = None,
+    rew_text: str | None = None,
+    sc_text: str | None = None,
+    exp_text: str | None = None,
+    val_manifest_id: str = "val_custom_v1",
+    test_manifest_id: str = "test_custom_v1",
+    val_seed: int = 100501,
+    test_seed: int = 200501,
+    crlf: bool = False,
+) -> dict[str, Any]:
+    """Create a complete self-contained freeze fixture directory without running calibration or training."""
+    import hashlib
+
+    (root / "src" / "medialloc" / "agents").mkdir(parents=True, exist_ok=True)
+    (root / "configs").mkdir(parents=True, exist_ok=True)
+    (root / "data" / "scenario_manifests").mkdir(parents=True, exist_ok=True)
+    (root / "results").mkdir(parents=True, exist_ok=True)
+
+    src_file = root / "src" / "medialloc" / "agents" / "dqn.py"
+    src_file.write_bytes(b"def locked_marker():\n    return 1\n")
+
+    default_env = "\n".join(
+        [
+            "bed_capacities: [8, 10, 12, 16]",
+            "train_capacities: [8, 10, 12]",
+            "heldout_capacities: [16]",
+            "burn_in_hours: 24",
+            "measured_hours: 336",
+            "gamma_cv: 1.0",
+            "mu_k:",
+            "  critical: 0.025",
+            "  urgent: 0.035",
+            "  standard: 0.050",
+            "E_S_rounded: 41.301977",
+            "queue_norm_const: 10.0",
+            "class_mix:",
+            "  critical: 0.2",
+            "  urgent: 0.3",
+            "  standard: 0.5",
+            "class_weights:",
+            "  critical: 3",
+            "  urgent: 2",
+            "  standard: 1",
+            "p0_k:",
+            "  critical: 0.0070256488",
+            "  urgent: 0.0035128244",
+            "  standard: 0.0017564122",
+            "T_haz_k:",
+            "  critical: 12.0",
+            "  urgent: 24.0",
+            "  standard: 48.0",
+            "T_SLA_k:",
+            "  critical: 2.0",
+            "  urgent: 6.0",
+            "  standard: 24.0",
+            "",
+        ]
+    )
+    default_rew = "\n".join(
+        [
+            "Z: 100.0",
+            "gamma: 0.99",
+            "queue_cost_R1: 1.0",
+            "queue_cost_R2: 0.1",
+            "adverse_penalty: 250.0",
+            "sla_penalty_R3: 1.0",
+            "",
+        ]
+    )
+    default_sc = "\n".join(
+        [
+            "workload_bands:",
+            "  low: {min: 0.5, max: 0.7}",
+            "  medium: {min: 0.8, max: 1.0}",
+            "  high: {min: 1.1, max: 1.3}",
+            "exp_A_rho_min: 0.5",
+            "exp_A_rho_max: 1.3",
+            "exp_B_rho_min: 0.5",
+            "exp_B_rho_max: 1.0",
+            "training_seed_min: 1000",
+            "training_seed_max: 1999",
+            "validation_seed_min: 100000",
+            "validation_seed_max: 100999",
+            "test_seed_min: 200000",
+            "test_seed_max: 200999",
+            "calibration_seed_min: 300000",
+            "calibration_seed_max: 399999",
+            "validation_manifest_path: data/scenario_manifests/validation_manifest.json",
+            "test_manifest_path: data/scenario_manifests/test_manifest.json",
+            "",
+        ]
+    )
+    default_exp = "\n".join(
+        [
+            "wave1_training_run_seeds: [42]",
+            "wave2_training_run_seeds: [42]",
+            "wave3_training_run_seeds: [42]",
+            "episode_budget_wave1: 7",
+            "episode_budget_wave2: 7",
+            "episode_budget_wave3: 9",
+            "q_learning:",
+            "  alpha: 0.1",
+            "  epsilon_start: 1.0",
+            "  epsilon_min: 0.05",
+            "  epsilon_decay: 0.995",
+            "  fallback_visit_threshold: 5",
+            "dqn:",
+            "  hidden_sizes: [64, 64]",
+            "  learning_rate: 0.0003",
+            "  gamma: 0.99",
+            "ppo:",
+            "  learning_rate: 0.0003",
+            "  gamma: 0.99",
+            "",
+        ]
+    )
+
+    def _encode_bytes(text: str) -> bytes:
+        normalized = text.replace("\r\n", "\n")
+        return normalized.replace("\n", "\r\n").encode("utf-8") if crlf else normalized.encode("utf-8")
+
+    env_path = root / "configs" / "environment.yaml"
+    rew_path = root / "configs" / "rewards.yaml"
+    sc_path = root / "configs" / "scenarios.yaml"
+    exp_path = root / "configs" / "experiments.yaml"
+    env_path.write_bytes(_encode_bytes(env_text or default_env))
+    rew_path.write_bytes(_encode_bytes(rew_text or default_rew))
+    sc_path.write_bytes(_encode_bytes(sc_text or default_sc))
+    exp_path.write_bytes(_encode_bytes(exp_text or default_exp))
+
+    val_path = root / "data" / "scenario_manifests" / "validation_manifest.json"
+    test_path = root / "data" / "scenario_manifests" / "test_manifest.json"
+    cal_manifest_path = root / "data" / "scenario_manifests" / "calibration_manifest.json"
+    cal_report_path = root / "results" / "calibration_report.json"
+
+    val_path.write_bytes(
+        _encode_bytes(
+            json.dumps(
+                {
+                    "manifest_id": val_manifest_id,
+                    "scenarios": [{"scenario_id": "v1", "scenario_seed": val_seed, "B": 10, "rho": 0.9}],
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+    )
+    test_path.write_bytes(
+        _encode_bytes(
+            json.dumps(
+                {
+                    "manifest_id": test_manifest_id,
+                    "scenarios": [{"scenario_id": "t1", "scenario_seed": test_seed, "B": 16, "rho": 1.0}],
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+    )
+    cal_manifest_path.write_bytes(
+        _encode_bytes(
+            json.dumps(
+                {
+                    "manifest_id": "cal_fixture_v1",
+                    "scenarios": [
+                        {"scenario_id": "c1", "scenario_seed": 300001},
+                        {"scenario_id": "c2", "scenario_seed": 300002},
+                    ],
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+    )
+    cal_report_path.write_bytes(
+        _encode_bytes(
+            json.dumps(
+                {
+                    "status": "passed",
+                    "calibration_manifest_id": "cal_fixture_v1",
+                    "calibration_seeds": [300001, 300002],
+                    "acceptance": {"passed": True},
+                    "parameters": {
+                        "E_S_rounded": 41.301977,
+                        "calibrated_p0_k": {
+                            "critical": 0.0070256488,
+                            "urgent": 0.0035128244,
+                            "standard": 0.0017564122,
+                        },
+                        "T_haz_k": {"critical": 12.0, "urgent": 24.0, "standard": 48.0},
+                    },
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+    )
+
+    freeze_payload: dict[str, Any] = {
+        "freeze_certified": True,
+        "frozen_integration_commit_sha": "0" * 40,
+        "calibration_manifest_id": "cal_fixture_v1",
+        "calibration_manifest_path": str(cal_manifest_path),
+        "calibration_report_path": str(cal_report_path),
+        "calibration_seeds": [300001, 300002],
+        "E_S_rounded": 41.301977,
+        "seed_isolation": {"fully_isolated": True},
+        "environment_parameters": {
+            "p0_k": {
+                "critical": 0.0070256488,
+                "urgent": 0.0035128244,
+                "standard": 0.0017564122,
+            },
+            "T_haz_k": {"critical": 12.0, "urgent": 24.0, "standard": 48.0},
+        },
+        "calibration_results": {"acceptance": {"passed": True}},
+        "source_hashes": {
+            "src/medialloc/agents/dqn.py": hashlib.sha256(src_file.read_bytes()).hexdigest(),
+        },
+        "artifact_hashes": {
+            "validation_manifest_sha256": hashlib.sha256(val_path.read_bytes()).hexdigest(),
+            "test_manifest_sha256": hashlib.sha256(test_path.read_bytes()).hexdigest(),
+            "calibration_manifest_sha256": hashlib.sha256(cal_manifest_path.read_bytes()).hexdigest(),
+            "calibration_report_sha256": hashlib.sha256(cal_report_path.read_bytes()).hexdigest(),
+            "environment_config_sha256": hashlib.sha256(env_path.read_bytes()).hexdigest(),
+            "scenarios_config_sha256": hashlib.sha256(sc_path.read_bytes()).hexdigest(),
+            "rewards_config_sha256": hashlib.sha256(rew_path.read_bytes()).hexdigest(),
+            "experiments_config_sha256": hashlib.sha256(exp_path.read_bytes()).hexdigest(),
+        },
+    }
+    freeze_path = root / "results" / "freeze_record.json"
+    freeze_path.write_text(json.dumps(freeze_payload, indent=2) + "\n", encoding="utf-8")
+    return {
+        "root": root,
+        "freeze_path": freeze_path,
+        "payload": freeze_payload,
+        "env_path": env_path,
+        "rew_path": rew_path,
+        "sc_path": sc_path,
+        "exp_path": exp_path,
+        "val_path": val_path,
+        "test_path": test_path,
+        "cal_manifest_path": cal_manifest_path,
+        "cal_report_path": cal_report_path,
+    }
+
+
+def test_freeze_gate_uses_package_root_configs_when_cwd_differs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fix 1.1: Package-root config_loader precedence is shared with freeze gate even when cwd has decoy files."""
+    import medialloc.config_loader as config_loader
+    import medialloc.training._common as common_mod
+    from medialloc.training import train_dqn as train_dqn_mod
+    from medialloc.training import train_ppo as train_ppo_mod
+    from medialloc.training import train_q_learning as train_ql_mod
+    from medialloc.training import run_wave as run_wave_mod
+
+    pkg_root = tmp_path / "pkg_root"
+    fx = _build_full_artifact_freeze_fixture(pkg_root)
+
+    # Decoy cwd with altered config/manifest files that must NOT be selected over package-root configs.
+    decoy_cwd = tmp_path / "decoy_cwd"
+    _build_full_artifact_freeze_fixture(
+        decoy_cwd,
+        env_text=fx["env_path"].read_text(encoding="utf-8").replace("measured_hours: 336", "measured_hours: 999"),
+        rew_text=fx["rew_path"].read_text(encoding="utf-8").replace("Z: 100.0", "Z: 50.0"),
+        sc_text=fx["sc_path"].read_text(encoding="utf-8").replace("training_seed_max: 1999", "training_seed_max: 2222"),
+        exp_text=fx["exp_path"].read_text(encoding="utf-8").replace("episode_budget_wave1: 7", "episode_budget_wave1: 99"),
+        val_manifest_id="decoy_val",
+        test_manifest_id="decoy_test",
+    )
+
+    monkeypatch.setattr(config_loader, "_REPO_ROOT", pkg_root)
+    monkeypatch.setattr(config_loader, "_CONFIG_DIR", pkg_root / "configs")
+    monkeypatch.chdir(decoy_cwd)
+
+    # Confirm loader chooses package-root configs while cwd differs.
+    assert config_loader.resolve_config_path("environment.yaml") == fx["env_path"]
+    assert config_loader.load_environment_config().measured_hours == 336
+
+    resolved = common_mod.resolve_training_paths()
+    assert resolved.environment_config_path == fx["env_path"]
+    assert resolved.rewards_config_path == fx["rew_path"]
+    assert resolved.scenarios_config_path == fx["sc_path"]
+    assert resolved.experiments_config_path == fx["exp_path"]
+    assert resolved.validation_manifest_path == fx["val_path"]
+    assert resolved.test_manifest_path == fx["test_path"]
+
+    # Direct gate call with verify_git_commit=False hashes pkg_root files (ignores decoy cwd).
+    monkeypatch.setattr(common_mod, "_verify_git_commit_exists", lambda *_a, **_kw: None)
+    gate_res = ensure_freeze_gate(
+        fx["freeze_path"],
+        allow_unfrozen=False,
+        verify_git_commit=False,
+    )
+    assert gate_res is not None and gate_res["freeze_certified"] is True
+
+    # Each entrypoint passes the exact pkg_root resolved paths to ensure_freeze_gate (no training run).
+    class _StopAfterSetup(RuntimeError):
+        pass
+
+    recorded_gate_calls: list[dict[str, Any]] = []
+
+    def _spy_gate(freeze_record_path: Any = "results/freeze_record.json", allow_unfrozen: bool = False, **kwargs: Any) -> Any:
+        out = ensure_freeze_gate(freeze_record_path, allow_unfrozen=allow_unfrozen, verify_git_commit=False, **kwargs)
+        recorded_gate_calls.append({"freeze_record_path": Path(freeze_record_path), **kwargs})
+        return out
+
+    monkeypatch.setattr(train_dqn_mod, "ensure_freeze_gate", _spy_gate)
+    monkeypatch.setattr(train_dqn_mod, "load_scenario_manifest", lambda *_a, **_kw: (_ for _ in ()).throw(_StopAfterSetup()))
+    with pytest.raises(_StopAfterSetup):
+        train_dqn_mod.train_dqn(
+            train_dqn_mod.DQNTrainConfig(num_episodes=50, freeze_record_path=str(fx["freeze_path"]))
+        )
+
+    monkeypatch.setattr(train_ppo_mod, "ensure_freeze_gate", _spy_gate)
+    monkeypatch.setattr(train_ppo_mod, "load_scenario_manifest", lambda *_a, **_kw: (_ for _ in ()).throw(_StopAfterSetup()))
+    with pytest.raises(_StopAfterSetup):
+        train_ppo_mod.train_ppo(
+            train_ppo_mod.PPOTrainConfig(total_timesteps=5000, freeze_record_path=str(fx["freeze_path"]))
+        )
+
+    monkeypatch.setattr(train_ql_mod, "ensure_freeze_gate", _spy_gate)
+    monkeypatch.setattr(train_ql_mod, "load_scenario_manifest", lambda *_a, **_kw: (_ for _ in ()).throw(_StopAfterSetup()))
+    with pytest.raises(_StopAfterSetup):
+        train_ql_mod.train_q_learning(
+            train_ql_mod.QLearningTrainConfig(freeze_record_path=str(fx["freeze_path"]))
+        )
+
+    monkeypatch.setattr(run_wave_mod, "ensure_freeze_gate", _spy_gate)
+    monkeypatch.setattr(run_wave_mod, "_train_single_run", lambda *_a, **_kw: (_ for _ in ()).throw(_StopAfterSetup()))
+    with pytest.raises(_StopAfterSetup):
+        run_wave_mod.run_wave(1, algorithms=["dqn"], freeze_record_path=fx["freeze_path"])
+
+    assert len(recorded_gate_calls) == 4
+    for call in recorded_gate_calls:
+        assert call["environment_config_path"] == fx["env_path"]
+        assert call["rewards_config_path"] == fx["rew_path"]
+        assert call["scenarios_config_path"] == fx["sc_path"]
+        assert call["experiments_config_path"] == fx["exp_path"]
+        assert call["validation_manifest_path"] == fx["val_path"]
+        assert call["test_manifest_path"] == fx["test_path"]
+
+
+def test_custom_config_and_manifest_overrides_hash_same_files_loaded_by_training(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fix 1.2: Overridden config/manifest files are both hashed by the freeze gate and loaded by training."""
+    import medialloc.config_loader as config_loader
+    from medialloc.training import train_dqn as train_dqn_mod
+    from medialloc.training import train_ppo as train_ppo_mod
+    from medialloc.training import train_q_learning as train_ql_mod
+    from medialloc.training import run_wave as run_wave_mod
+
+    # Default package tree has DIFFERENT contents/hashes from custom overrides.
+    pkg_root = tmp_path / "pkg_defaults"
+    _build_full_artifact_freeze_fixture(
+        pkg_root,
+        sc_text=(
+            "workload_bands:\n  low: {min: 0.5, max: 0.7}\n  medium: {min: 0.8, max: 1.0}\n  high: {min: 1.1, max: 1.3}\n"
+            "exp_A_rho_min: 0.5\nexp_A_rho_max: 1.3\nexp_B_rho_min: 0.5\nexp_B_rho_max: 1.0\n"
+            "training_seed_min: 0\ntraining_seed_max: 99\n"
+            "validation_seed_min: 100000\nvalidation_seed_max: 100999\n"
+            "test_seed_min: 200000\ntest_seed_max: 200999\n"
+            "calibration_seed_min: 300000\ncalibration_seed_max: 399999\n"
+            "validation_manifest_path: data/scenario_manifests/validation_manifest.json\n"
+            "test_manifest_path: data/scenario_manifests/test_manifest.json\n"
+        ),
+        val_manifest_id="default_val_must_not_be_used",
+        test_manifest_id="default_test_must_not_be_used",
+    )
+    monkeypatch.setattr(config_loader, "_REPO_ROOT", pkg_root)
+    monkeypatch.setattr(config_loader, "_CONFIG_DIR", pkg_root / "configs")
+
+    custom_dir = tmp_path / "custom_overrides"
+    custom_fx = _build_full_artifact_freeze_fixture(
+        custom_dir,
+        sc_text=(
+            "workload_bands:\n  low: {min: 0.5, max: 0.7}\n  medium: {min: 0.8, max: 1.0}\n  high: {min: 1.1, max: 1.3}\n"
+            "exp_A_rho_min: 0.5\nexp_A_rho_max: 1.3\nexp_B_rho_min: 0.5\nexp_B_rho_max: 1.0\n"
+            "training_seed_min: 5000\ntraining_seed_max: 5099\n"
+            "validation_seed_min: 100000\nvalidation_seed_max: 100999\n"
+            "test_seed_min: 200000\ntest_seed_max: 200999\n"
+            "calibration_seed_min: 300000\ncalibration_seed_max: 399999\n"
+            "validation_manifest_path: data/scenario_manifests/validation_manifest.json\n"
+            "test_manifest_path: data/scenario_manifests/test_manifest.json\n"
+        ),
+        exp_text=(
+            "wave1_training_run_seeds: [7]\n"
+            "wave2_training_run_seeds: [7]\n"
+            "wave3_training_run_seeds: [7]\n"
+            "episode_budget_wave1: 8\n"
+            "q_learning:\n  alpha: 0.25\n  epsilon_start: 1.0\n  epsilon_min: 0.05\n  epsilon_decay: 0.99\n  fallback_visit_threshold: 5\n"
+        ),
+        val_manifest_id="overridden_val_v42",
+        test_manifest_id="overridden_test_v42",
+        val_seed=100777,
+        test_seed=200888,
+    )
+
+    class _StopBeforeEpisodes(RuntimeError):
+        pass
+
+    observed: dict[str, Any] = {}
+
+    def _gate_spy(*args: Any, **kwargs: Any) -> Any:
+        out = ensure_freeze_gate(*args, verify_git_commit=False, **kwargs)
+        observed["gate_kwargs"] = dict(kwargs)
+        return out
+
+    def _intercept_manifest_id(path: Any, default: str) -> str:
+        from medialloc.training._common import load_manifest_id as _real_load_manifest_id
+
+        res = _real_load_manifest_id(path, default)
+        observed.setdefault("loaded_manifest_ids", []).append((Path(path), res))
+        return res
+
+    # Q-Learning: verify gate hashes custom overrides AND training loads those exact custom files (stops before env loop).
+    monkeypatch.setattr(train_ql_mod, "ensure_freeze_gate", _gate_spy)
+    monkeypatch.setattr(train_ql_mod, "load_manifest_id", _intercept_manifest_id)
+    monkeypatch.setattr(
+        train_ql_mod,
+        "evaluate_fixed_priority_baseline",
+        lambda **_kw: (_ for _ in ()).throw(_StopBeforeEpisodes()),
+    )
+
+    orig_stream_cls = train_ql_mod.EpisodeSeedStream
+
+    def _capture_stream(*args: Any, **kwargs: Any) -> Any:
+        stream = orig_stream_cls(*args, **kwargs)
+        observed["ql_stream_bounds"] = (stream.seed_min, stream.seed_max)
+        observed["ql_excluded_seeds"] = set(stream.excluded_seeds)
+        return stream
+
+    monkeypatch.setattr(train_ql_mod, "EpisodeSeedStream", _capture_stream)
+
+    with pytest.raises(_StopBeforeEpisodes):
+        train_ql_mod.train_q_learning(
+            train_ql_mod.QLearningTrainConfig(
+                freeze_record_path=str(custom_fx["freeze_path"]),
+                calibration_report_path=str(custom_fx["cal_report_path"]),
+                environment_config_path=str(custom_fx["env_path"]),
+                rewards_config_path=str(custom_fx["rew_path"]),
+                scenarios_config_path=str(custom_fx["sc_path"]),
+                experiments_config_path=str(custom_fx["exp_path"]),
+                validation_manifest_path=str(custom_fx["val_path"]),
+                test_manifest_path=str(custom_fx["test_path"]),
+            )
+        )
+
+    assert observed["gate_kwargs"]["scenarios_config_path"] == custom_fx["sc_path"]
+    assert observed["gate_kwargs"]["experiments_config_path"] == custom_fx["exp_path"]
+    assert observed["gate_kwargs"]["validation_manifest_path"] == custom_fx["val_path"]
+    assert observed["gate_kwargs"]["test_manifest_path"] == custom_fx["test_path"]
+    assert observed["gate_kwargs"]["environment_config_path"] == custom_fx["env_path"]
+    assert observed["gate_kwargs"]["rewards_config_path"] == custom_fx["rew_path"]
+    assert observed["ql_stream_bounds"] == (5000, 5099)
+    assert {100777, 200888, 300001, 300002}.issubset(observed["ql_excluded_seeds"])
+    assert observed["loaded_manifest_ids"] == [
+        (custom_fx["val_path"], "overridden_val_v42"),
+        (custom_fx["test_path"], "overridden_test_v42"),
+    ]
+
+    # Verify DQN and PPO also pass custom overrides consistently to gate and training loaders without running training.
+    dqn_seen: dict[str, Any] = {}
+    orig_dqn_stream = train_dqn_mod.build_training_seed_stream
+
+    def _capture_dqn_stream(**kwargs: Any) -> Any:
+        res = orig_dqn_stream(**kwargs)
+        dqn_seen["seed_stream_kwargs"] = dict(kwargs)
+        dqn_seen["bounds"] = (res[1], res[2])
+        return res
+
+    monkeypatch.setattr(train_dqn_mod, "ensure_freeze_gate", _gate_spy)
+    monkeypatch.setattr(train_dqn_mod, "build_training_seed_stream", _capture_dqn_stream)
+    monkeypatch.setattr(
+        train_dqn_mod,
+        "evaluate_fixed_priority_on_scenarios",
+        lambda **_kw: (_ for _ in ()).throw(_StopBeforeEpisodes()),
+    )
+    with pytest.raises(_StopBeforeEpisodes):
+        train_dqn_mod.train_dqn(
+            train_dqn_mod.DQNTrainConfig(
+                num_episodes=50,
+                freeze_record_path=str(custom_fx["freeze_path"]),
+                calibration_report_path=str(custom_fx["cal_report_path"]),
+                environment_config_path=str(custom_fx["env_path"]),
+                rewards_config_path=str(custom_fx["rew_path"]),
+                scenarios_config_path=str(custom_fx["sc_path"]),
+                experiments_config_path=str(custom_fx["exp_path"]),
+                validation_manifest_path=str(custom_fx["val_path"]),
+                test_manifest_path=str(custom_fx["test_path"]),
+            )
+        )
+    assert dqn_seen["bounds"] == (5000, 5099)
+    assert dqn_seen["seed_stream_kwargs"]["scenarios_config_path"] == custom_fx["sc_path"]
+    assert dqn_seen["seed_stream_kwargs"]["validation_manifest_path"] == custom_fx["val_path"]
+    assert dqn_seen["seed_stream_kwargs"]["test_manifest_path"] == custom_fx["test_path"]
+
+    ppo_seen: dict[str, Any] = {}
+    monkeypatch.setattr(train_ppo_mod, "ensure_freeze_gate", _gate_spy)
+    monkeypatch.setattr(
+        train_ppo_mod,
+        "evaluate_fixed_priority_on_scenarios",
+        lambda **_kw: (_ for _ in ()).throw(_StopBeforeEpisodes()),
+    )
+    orig_ppo_stream = train_ppo_mod.build_training_seed_stream
+
+    def _capture_ppo_stream(**kwargs: Any) -> Any:
+        res = orig_ppo_stream(**kwargs)
+        ppo_seen["bounds"] = (res[1], res[2])
+        return res
+
+    monkeypatch.setattr(train_ppo_mod, "build_training_seed_stream", _capture_ppo_stream)
+    with pytest.raises(_StopBeforeEpisodes):
+        train_ppo_mod.train_ppo(
+            train_ppo_mod.PPOTrainConfig(
+                total_timesteps=5000,
+                freeze_record_path=str(custom_fx["freeze_path"]),
+                calibration_report_path=str(custom_fx["cal_report_path"]),
+                environment_config_path=str(custom_fx["env_path"]),
+                rewards_config_path=str(custom_fx["rew_path"]),
+                scenarios_config_path=str(custom_fx["sc_path"]),
+                experiments_config_path=str(custom_fx["exp_path"]),
+                validation_manifest_path=str(custom_fx["val_path"]),
+                test_manifest_path=str(custom_fx["test_path"]),
+            )
+        )
+    assert ppo_seen["bounds"] == (5000, 5099)
+
+    # Verify run_wave forwards custom config_path + manifest/config overrides to gate and _train_single_run.
+    wave_seen: dict[str, Any] = {}
+    monkeypatch.setattr(run_wave_mod, "ensure_freeze_gate", _gate_spy)
+
+    def _capture_single_run(*args: Any, **kwargs: Any) -> Any:
+        wave_seen["cfg"] = args[4]
+        wave_seen["kwargs"] = dict(kwargs)
+        raise _StopBeforeEpisodes()
+
+    monkeypatch.setattr(run_wave_mod, "_train_single_run", _capture_single_run)
+    with pytest.raises(_StopBeforeEpisodes):
+        run_wave_mod.run_wave(
+            1,
+            config_path=custom_fx["exp_path"],
+            algorithms=["dqn"],
+            validation_manifest_path=custom_fx["val_path"],
+            test_manifest_path=custom_fx["test_path"],
+            scenarios_config_path=custom_fx["sc_path"],
+            freeze_record_path=custom_fx["freeze_path"],
+            calibration_report_path=custom_fx["cal_report_path"],
+            environment_config_path=custom_fx["env_path"],
+            rewards_config_path=custom_fx["rew_path"],
+        )
+    assert wave_seen["cfg"]["episode_budget_wave1"] == 8
+    assert wave_seen["kwargs"]["experiments_config_path"] == custom_fx["exp_path"]
+    assert wave_seen["kwargs"]["scenarios_config_path"] == custom_fx["sc_path"]
+    assert wave_seen["kwargs"]["validation_manifest_path"] == custom_fx["val_path"]
+    assert wave_seen["kwargs"]["test_manifest_path"] == custom_fx["test_path"]
+
+    # Also verify resolve_env_factory passes Config objects loaded from the exact custom override files.
+    import medialloc.environment as env_mod
+    from medialloc.training._common import resolve_env_factory, resolve_training_paths
+
+    env_ctor_calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        env_mod,
+        "make_env",
+        lambda **kw: env_ctor_calls.append(kw) or None,
+    )
+    resolved_custom = resolve_training_paths(
+        freeze_record_path=custom_fx["freeze_path"],
+        calibration_report_path=custom_fx["cal_report_path"],
+        environment_config_path=custom_fx["env_path"],
+        rewards_config_path=custom_fx["rew_path"],
+        scenarios_config_path=custom_fx["sc_path"],
+        experiments_config_path=custom_fx["exp_path"],
+        validation_manifest_path=custom_fx["val_path"],
+        test_manifest_path=custom_fx["test_path"],
+    )
+    custom_factory = resolve_env_factory(
+        None,
+        environment_config_path=resolved_custom.environment_config_path,
+        rewards_config_path=resolved_custom.rewards_config_path,
+        scenarios_config_path=resolved_custom.scenarios_config_path,
+    )
+    custom_factory()
+    assert len(env_ctor_calls) == 1
+    assert env_ctor_calls[0]["scenarios_config"].training_seed_min == 5000
+    assert env_ctor_calls[0]["scenarios_config"].training_seed_max == 5099
+
+
+def test_freeze_gate_rejects_mismatch_in_overridden_file_even_when_defaults_match(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fix 1.3: Mismatched custom override file (including CRLF vs LF) is rejected even when defaults match."""
+    import medialloc.config_loader as config_loader
+    from medialloc.training import train_dqn as train_dqn_mod
+    from medialloc.training import train_ppo as train_ppo_mod
+    from medialloc.training import train_q_learning as train_ql_mod
+    from medialloc.training import run_wave as run_wave_mod
+
+    pkg_root = tmp_path / "pkg_matching"
+    fx = _build_full_artifact_freeze_fixture(pkg_root)
+    monkeypatch.setattr(config_loader, "_REPO_ROOT", pkg_root)
+    monkeypatch.setattr(config_loader, "_CONFIG_DIR", pkg_root / "configs")
+
+    # Sanity check: defaults pass when git check is disabled in isolated fixture.
+    assert ensure_freeze_gate(fx["freeze_path"], verify_git_commit=False) is not None
+
+    overrides_dir = tmp_path / "tampered"
+    overrides_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Overridden scenarios.yaml with 1 byte/comment change -> must be rejected.
+    bad_sc = overrides_dir / "scenarios.yaml"
+    bad_sc.write_bytes(fx["sc_path"].read_bytes() + b"# overridden\n")
+    with pytest.raises(ValueError, match="scenarios_config_sha256"):
+        ensure_freeze_gate(fx["freeze_path"], scenarios_config_path=bad_sc, verify_git_commit=False)
+
+    # 2. Overridden validation & test manifests -> must be rejected.
+    bad_val = overrides_dir / "val.json"
+    bad_val.write_bytes(fx["val_path"].read_bytes() + b" ")
+    with pytest.raises(ValueError, match="validation_manifest_sha256"):
+        ensure_freeze_gate(fx["freeze_path"], validation_manifest_path=bad_val, verify_git_commit=False)
+
+    bad_test = overrides_dir / "test.json"
+    bad_test.write_bytes(fx["test_path"].read_bytes() + b" ")
+    with pytest.raises(ValueError, match="test_manifest_sha256"):
+        ensure_freeze_gate(fx["freeze_path"], test_manifest_path=bad_test, verify_git_commit=False)
+
+    # 3. Overridden experiments.yaml -> must be rejected by gate and run_wave/train_q_learning.
+    bad_exp = overrides_dir / "experiments.yaml"
+    bad_exp.write_bytes(fx["exp_path"].read_bytes().replace(b"episode_budget_wave1: 7", b"episode_budget_wave1: 12"))
+    with pytest.raises(ValueError, match="experiments_config_sha256"):
+        ensure_freeze_gate(fx["freeze_path"], experiments_config_path=bad_exp, verify_git_commit=False)
+
+    # 4. Raw-byte CRLF vs LF difference in overridden rewards.yaml -> must be rejected.
+    crlf_rew = overrides_dir / "rewards.yaml"
+    crlf_rew.write_bytes(fx["rew_path"].read_bytes().replace(b"\n", b"\r\n"))
+    with pytest.raises(ValueError, match="rewards_config_sha256"):
+        ensure_freeze_gate(fx["freeze_path"], rewards_config_path=crlf_rew, verify_git_commit=False)
+
+    # 5. Confirm all entrypoints enforce these override checks before touching training.
+    monkeypatch.setattr("medialloc.training._common._verify_git_commit_exists", lambda *_a, **_kw: None)
+    with pytest.raises(ValueError, match="scenarios_config_sha256"):
+        train_dqn_mod.train_dqn(
+            train_dqn_mod.DQNTrainConfig(
+                num_episodes=50,
+                freeze_record_path=str(fx["freeze_path"]),
+                calibration_report_path=str(fx["cal_report_path"]),
+                scenarios_config_path=str(bad_sc),
+            )
+        )
+    with pytest.raises(ValueError, match="validation_manifest_sha256"):
+        train_ppo_mod.train_ppo(
+            train_ppo_mod.PPOTrainConfig(
+                total_timesteps=5000,
+                freeze_record_path=str(fx["freeze_path"]),
+                calibration_report_path=str(fx["cal_report_path"]),
+                validation_manifest_path=str(bad_val),
+            )
+        )
+    with pytest.raises(ValueError, match="test_manifest_sha256"):
+        train_ql_mod.train_q_learning(
+            train_ql_mod.QLearningTrainConfig(
+                freeze_record_path=str(fx["freeze_path"]),
+                calibration_report_path=str(fx["cal_report_path"]),
+                test_manifest_path=str(bad_test),
+            )
+        )
+    with pytest.raises(ValueError, match="experiments_config_sha256"):
+        run_wave_mod.run_wave(
+            1,
+            config_path=bad_exp,
+            algorithms=["dqn"],
+            freeze_record_path=fx["freeze_path"],
+            calibration_report_path=fx["cal_report_path"],
+        )
+
+
+def test_q_learning_valid_bounded_smoke_bypass_without_training(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fix 2.1: Bounded Q-Learning smoke run passes the intended smoke bypass without running episodes."""
+    from medialloc.training import train_q_learning as train_ql_mod
+
+    class _StopAfterBudget(RuntimeError):
+        pass
+
+    gate_calls: list[dict[str, Any]] = []
+    orig_gate = train_ql_mod.ensure_freeze_gate
+
+    def _spy_gate(*args: Any, **kwargs: Any) -> Any:
+        gate_calls.append({"args": args, "kwargs": kwargs})
+        return orig_gate(*args, **kwargs)
+
+    monkeypatch.setattr(train_ql_mod, "ensure_freeze_gate", _spy_gate)
+    monkeypatch.setattr(
+        train_ql_mod,
+        "load_training_seed_bounds",
+        lambda *_a, **_kw: (_ for _ in ()).throw(_StopAfterBudget()),
+    )
+
+    for requested_eps in (None, 5, train_ql_mod.MAX_SMOKE_TEST_EPISODES):
+        with pytest.raises(_StopAfterBudget):
+            train_ql_mod.train_q_learning(
+                train_ql_mod.QLearningTrainConfig(
+                    num_episodes=requested_eps,
+                    freeze_record_path=str(tmp_path / "missing_freeze.json"),
+                    allow_unfrozen=True,
+                    smoke_test=True,
+                )
+            )
+
+    assert len(gate_calls) == 3
+    assert all(call["kwargs"]["is_smoke_test"] is True for call in gate_calls)
+
+
+def test_q_learning_smoke_rejects_invalid_or_excessive_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fix 2.2: Invalid or excessive Q-Learning smoke budgets are rejected in both bypass and frozen modes."""
+    from medialloc.training import train_q_learning as train_ql_mod
+    from medialloc.training import run_wave as run_wave_mod
+
+    freeze_file, cal_report_file, _ = _build_valid_freeze_fixture(tmp_path)
+    monkeypatch.setattr("medialloc.training._common._verify_git_commit_exists", lambda *_a, **_kw: None)
+
+    invalid_budgets: list[Any] = [0, -3, train_ql_mod.MAX_SMOKE_TEST_EPISODES + 1, 1500, True]
+    for bad_eps in invalid_budgets:
+        # 1. With allow_unfrozen=True, freeze gate blocks bypass (mirroring DQN/PPO).
+        with pytest.raises(ValueError, match="restricted to smoke tests only"):
+            train_ql_mod.train_q_learning(
+                train_ql_mod.QLearningTrainConfig(
+                    num_episodes=bad_eps,
+                    freeze_record_path=str(tmp_path / "missing_freeze.json"),
+                    allow_unfrozen=True,
+                    smoke_test=True,
+                )
+            )
+        # 2. Even with a certified freeze record present, smoke budget validation rejects the bad count.
+        with pytest.raises(ValueError):
+            train_ql_mod.train_q_learning(
+                train_ql_mod.QLearningTrainConfig(
+                    num_episodes=bad_eps,
+                    freeze_record_path=str(freeze_file),
+                    calibration_report_path=str(cal_report_file),
+                    allow_unfrozen=False,
+                    smoke_test=True,
+                )
+            )
+
+    # 3. run_wave with smoke_test=True and excessive q_learning budget rejects before training starts.
+    with pytest.raises(ValueError, match="restricted to smoke tests only"):
+        run_wave_mod.run_wave(
+            1,
+            config_path=None,
+            config_override={"q_learning": {"num_episodes": 25}},
+            algorithms=["q_learning"],
+            freeze_record_path=tmp_path / "missing_freeze.json",
+            allow_unfrozen=True,
+            smoke_test=True,
+        )
+
+
+def test_q_learning_full_scale_run_cannot_bypass_freeze_gate_with_smoke_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fix 2.3: Setting smoke_test=True on a full-scale Q-Learning run never bypasses freeze verification."""
+    from medialloc.training import train_q_learning as train_ql_mod
+    from medialloc.training import run_wave as run_wave_mod
+
+    seen_gate_flags: list[bool] = []
+    orig_gate = train_ql_mod.ensure_freeze_gate
+
+    def _spy_gate(*args: Any, **kwargs: Any) -> Any:
+        seen_gate_flags.append(bool(kwargs.get("is_smoke_test")))
+        return orig_gate(*args, **kwargs)
+
+    monkeypatch.setattr(train_ql_mod, "ensure_freeze_gate", _spy_gate)
+
+    # Full-scale explicit episode count + smoke_test=True cannot bypass freeze gate.
+    with pytest.raises(ValueError, match="restricted to smoke tests only"):
+        train_ql_mod.train_q_learning(
+            train_ql_mod.QLearningTrainConfig(
+                num_episodes=1500,
+                freeze_record_path=str(tmp_path / "missing_freeze.json"),
+                allow_unfrozen=True,
+                smoke_test=True,
+            )
+        )
+    assert seen_gate_flags == [False]
+
+    # smoke_test=False with small episode count still strictly requires freeze gate.
+    with pytest.raises(ValueError, match="restricted to smoke tests only"):
+        train_ql_mod.train_q_learning(
+            train_ql_mod.QLearningTrainConfig(
+                num_episodes=5,
+                freeze_record_path=str(tmp_path / "missing_freeze.json"),
+                allow_unfrozen=True,
+                smoke_test=False,
+            )
+        )
+    assert seen_gate_flags == [False, False]
+
+    # Full-scale run_wave YAML budget + smoke_test=True cannot bypass run_wave's freeze gate either.
+    full_exp_yaml = tmp_path / "full_experiments.yaml"
+    full_exp_yaml.write_text(
+        "\n".join(
+            [
+                "wave1_training_run_seeds: [42]",
+                "episode_budget_wave1: 1500",
+                "q_learning:",
+                "  alpha: 0.1",
+                "  epsilon_start: 1.0",
+                "  epsilon_min: 0.05",
+                "  epsilon_decay: 0.995",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="restricted to smoke tests only"):
+        run_wave_mod.run_wave(
+            1,
+            config_path=full_exp_yaml,
+            algorithms=["q_learning"],
+            freeze_record_path=tmp_path / "missing_freeze.json",
+            allow_unfrozen=True,
+            smoke_test=True,
+        )
