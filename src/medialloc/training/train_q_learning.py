@@ -140,6 +140,8 @@ def train_q_learning(
     ensure_freeze_gate(
         freeze_record_path=train_cfg.freeze_record_path,
         allow_unfrozen=train_cfg.allow_unfrozen,
+        is_smoke_test=train_cfg.smoke_test,
+        calibration_report_path=train_cfg.calibration_report_path,
     )
     num_episodes, cfg = _resolve_episode_budget_and_agent_cfg(train_cfg, q_learning_cfg)
 

@@ -629,3 +629,77 @@ def test_pooled_bed_utilization_numpy_int_and_rejects_non_integer() -> None:
             ),
             scenarios=[{"seed": 200001, "B": 10, "rho": 0.8}],
         )
+
+
+# ---------------------------------------------------------------------------
+# TEST 8 — Freeze-gate argument forwarding in train_q_learning()
+# ---------------------------------------------------------------------------
+
+
+def test_train_q_learning_forwards_freeze_gate_args(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip(
+        "medialloc.training._common",
+        reason="M4 _common module is not present on standalone feat/q-learning.",
+    )
+    import medialloc.training.train_q_learning as train_ql_mod
+
+    class _StopAfterGate(RuntimeError):
+        pass
+
+    recorded_calls: list[dict[str, Any]] = []
+
+    def _spy_freeze_gate(
+        freeze_record_path: str | Path = "results/freeze_record.json",
+        allow_unfrozen: bool = False,
+        *,
+        is_smoke_test: bool = False,
+        calibration_report_path: str | Path | None = None,
+        **_extra: Any,
+    ) -> None:
+        recorded_calls.append(
+            {
+                "freeze_record_path": freeze_record_path,
+                "allow_unfrozen": allow_unfrozen,
+                "is_smoke_test": is_smoke_test,
+                "calibration_report_path": calibration_report_path,
+            }
+        )
+        raise _StopAfterGate("stop before environment or training setup")
+
+    monkeypatch.setattr(train_ql_mod, "ensure_freeze_gate", _spy_freeze_gate)
+
+    smoke_cfg = train_ql_mod.QLearningTrainConfig(
+        freeze_record_path="custom/smoke_freeze.json",
+        calibration_report_path="custom/smoke_cal_report.json",
+        allow_unfrozen=True,
+        smoke_test=True,
+    )
+    with pytest.raises(_StopAfterGate):
+        train_ql_mod.train_q_learning(smoke_cfg)
+
+    normal_cfg = train_ql_mod.QLearningTrainConfig(
+        freeze_record_path="custom/prod_freeze.json",
+        calibration_report_path="custom/prod_cal_report.json",
+        allow_unfrozen=False,
+        smoke_test=False,
+    )
+    with pytest.raises(_StopAfterGate):
+        train_ql_mod.train_q_learning(normal_cfg)
+
+    assert recorded_calls == [
+        {
+            "freeze_record_path": "custom/smoke_freeze.json",
+            "allow_unfrozen": True,
+            "is_smoke_test": True,
+            "calibration_report_path": "custom/smoke_cal_report.json",
+        },
+        {
+            "freeze_record_path": "custom/prod_freeze.json",
+            "allow_unfrozen": False,
+            "is_smoke_test": False,
+            "calibration_report_path": "custom/prod_cal_report.json",
+        },
+    ]
+
