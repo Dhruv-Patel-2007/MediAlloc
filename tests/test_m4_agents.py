@@ -1772,7 +1772,7 @@ def test_hardened_freeze_gate_validation_and_smoke_restriction(tmp_path: Path) -
     with pytest.raises(ValueError, match="frozen_integration_commit_sha"):
         ensure_freeze_gate(bad_sha_file, calibration_report_path=cal_report_file)
 
-    # 7. CRLF/LF line-ending difference on text files passes without weakening content integrity
+    # 7. Exact raw-byte SHA-256 is enforced (CRLF vs LF line-ending difference is rejected)
     import hashlib
 
     crlf_root = tmp_path / "crlf_repo"
@@ -1780,9 +1780,21 @@ def test_hardened_freeze_gate_validation_and_smoke_restriction(tmp_path: Path) -
     text_file = crlf_root / "src" / "medialloc" / "agents" / "dqn.py"
     text_file.write_bytes(b"line1\r\nline2\r\n")
     lf_hash = hashlib.sha256(b"line1\nline2\n").hexdigest()
+    crlf_hash = hashlib.sha256(b"line1\r\nline2\r\n").hexdigest()
     crlf_payload = json.loads(json.dumps(base_payload))
     crlf_payload["source_hashes"] = {"src/medialloc/agents/dqn.py": lf_hash}
     crlf_freeze = tmp_path / "crlf_freeze.json"
+    crlf_freeze.write_text(json.dumps(crlf_payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        ensure_freeze_gate(
+            crlf_freeze,
+            allow_unfrozen=False,
+            repo_root=crlf_root,
+            calibration_report_path=cal_report_file,
+            calibration_manifest_path=base_payload["calibration_manifest_path"],
+            verify_git_commit=False,
+        )
+    crlf_payload["source_hashes"] = {"src/medialloc/agents/dqn.py": crlf_hash}
     crlf_freeze.write_text(json.dumps(crlf_payload), encoding="utf-8")
     assert (
         ensure_freeze_gate(
@@ -1795,16 +1807,6 @@ def test_hardened_freeze_gate_validation_and_smoke_restriction(tmp_path: Path) -
         )
         is not None
     )
-    text_file.write_bytes(b"line1\r\nline2_modified\r\n")
-    with pytest.raises(ValueError, match="SHA-256 mismatch"):
-        ensure_freeze_gate(
-            crlf_freeze,
-            allow_unfrozen=False,
-            repo_root=crlf_root,
-            calibration_report_path=cal_report_file,
-            calibration_manifest_path=base_payload["calibration_manifest_path"],
-            verify_git_commit=False,
-        )
 
     # 8. Missing source or artifact files are never silently skipped
     missing_src = json.loads(json.dumps(base_payload))
@@ -1819,7 +1821,6 @@ def test_hardened_freeze_gate_validation_and_smoke_restriction(tmp_path: Path) -
             calibration_manifest_path=base_payload["calibration_manifest_path"],
         )
 
-    text_file.write_bytes(b"line1\r\nline2\r\n")
     missing_art = json.loads(json.dumps(crlf_payload))
     missing_art["artifact_hashes"]["environment_config_sha256"] = "b" * 64
     missing_art_file = tmp_path / "missing_art.json"

@@ -227,11 +227,6 @@ _ARTIFACT_HASH_PATH_MAP: dict[str, str] = {
 }
 
 
-_TEXT_HASH_EXTENSIONS: frozenset[str] = frozenset(
-    {".py", ".yaml", ".yml", ".json", ".toml", ".md", ".txt", ".csv"}
-)
-
-
 def _sha256_file(path: Path) -> str:
     """Compute lowercase hexadecimal SHA-256 digest of a file."""
     digest = hashlib.sha256()
@@ -242,21 +237,13 @@ def _sha256_file(path: Path) -> str:
 
 
 def _verify_file_sha256(path: Path, expected_hash: str, label: str) -> None:
-    """Verify file SHA-256, allowing only CRLF/LF line-ending normalization on text files."""
-    raw = path.read_bytes()
-    raw_digest = hashlib.sha256(raw).hexdigest()
-    if raw_digest == expected_hash:
-        return
-    if path.suffix.lower() in _TEXT_HASH_EXTENSIONS:
-        lf_bytes = raw.replace(b"\r\n", b"\n")
-        lf_digest = hashlib.sha256(lf_bytes).hexdigest()
-        crlf_digest = hashlib.sha256(lf_bytes.replace(b"\n", b"\r\n")).hexdigest()
-        if expected_hash in (lf_digest, crlf_digest):
-            return
-    raise ValueError(
-        f"Mandatory Freeze Gate failed: SHA-256 mismatch for `{label}` (`{path}`) "
-        f"(expected {expected_hash}, got {raw_digest})."
-    )
+    """Verify exact raw-byte SHA-256 digest of a file."""
+    raw_digest = _sha256_file(path)
+    if raw_digest != expected_hash:
+        raise ValueError(
+            f"Mandatory Freeze Gate failed: SHA-256 mismatch for `{label}` (`{path}`) "
+            f"(expected {expected_hash}, got {raw_digest})."
+        )
 
 
 def _normalize_repo_relpath(raw_path: str) -> Path:
