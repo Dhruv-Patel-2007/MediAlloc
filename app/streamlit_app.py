@@ -1276,14 +1276,6 @@ def main():
             "7 · Methodology & Limits":     render_methodology_limitations,
         }
         choice = st.radio("Navigation", list(pages.keys()), label_visibility="collapsed")
-        st.markdown("---")
-        st.markdown(
-            "<div style='font-size:0.72rem; color:#546e7a; padding:0 4px'>"
-            "Member 5 · Eval, Dashboard & Report<br>"
-            "Branch: <code style='color:#90caf9'>feat/eval-dashboard-report</code>"
-            "</div>",
-            unsafe_allow_html=True,
-        )
 
     # ── Render page ──
     pages[choice]()
