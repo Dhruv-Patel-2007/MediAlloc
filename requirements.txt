@@ -1,0 +1,21 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# MediAlloc v3.3.2 — Streamlit Community Cloud dashboard deployment
+# Branch: integration/v3.3.2
+# Main file: app/streamlit_app.py
+#
+# Dashboard-only dependency set (excludes torch, stable-baselines3, sb3-contrib,
+# and scipy). Requires the sys.path src/ fallback in app/streamlit_app.py so
+# `medialloc` imports from src/medialloc without pip-installing pyproject.toml.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Dashboard UI ──────────────────────────────────────────────────────────────
+streamlit>=1.28,<2.0
+pandas>=2.0,<3.0
+plotly>=5.0
+
+# ── Gymnasium environment (Page 3 live simulation) ───────────────────────────
+gymnasium>=0.29,<2.0
+numpy>=1.26.0
+
+# ── medialloc config loader ───────────────────────────────────────────────────
+PyYAML>=6.0
