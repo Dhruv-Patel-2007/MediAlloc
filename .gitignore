@@ -1,0 +1,70 @@
+# ── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# ── Virtual environments ──────────────────────────────────────────────────────
+.venv/
+venv/
+venv_py312/
+env/
+ENV/
+
+# ── Streamlit cache ───────────────────────────────────────────────────────────
+.streamlit/secrets.toml
+*.streamlit_cache/
+
+# ── Jupyter ───────────────────────────────────────────────────────────────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ── OS artefacts ─────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Secrets & credentials ─────────────────────────────────────────────────────
+*.env
+.env.*
+secrets.toml
+*.secret
+
+# ── Scratch / temp ────────────────────────────────────────────────────────────
+scratch/
+tmp/
+*.tmp
+*.bak
+
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ── Local-only model artefacts (not on integration branch) ───────────────────
+# DQN R1 local copies (not committed to integration/v3.3.2)
+models/dqn/
+
+# Local PPO R1 seed42/seed123 best checkpoints (pre-integration local copies)
+models/ppo/expA_R1_seed42.zip
+models/ppo/expA_R1_seed42_best.zip
+models/ppo/expA_R1_seed42_best_metadata.json
+models/ppo/expA_R1_seed42_metadata.json
+models/ppo/expA_R1_seed123_best.zip
+models/ppo/expA_R1_seed123_best_metadata.json
+
+# ── Local training stdout/stderr logs (not evaluation artefacts) ─────────────
+results/logs/m3_q_learning_stdout.log
+results/logs/m3_q_learning_stderr.log
+results/logs/m4_dqn_stdout.log
+results/logs/m4_dqn_stderr.log
+results/logs/m4_ppo_stdout.log
+results/logs/m4_ppo_stderr.log

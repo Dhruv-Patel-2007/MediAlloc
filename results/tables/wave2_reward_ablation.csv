@@ -1,0 +1,3 @@
+algorithm,reward_id,reward_name,seeds,feasible_runs,pooled_war_mean,pooled_war_std,pooled_sla_overall_pct,pooled_sla_crit_pct,pooled_sla_urg_pct,pooled_sla_std_pct,bed_utilization_pct_mean,episodes_per_run,training_steps_per_run,total_wall_clock_seconds,evaluation_scope,notes
+MaskablePPO,R2,Low Congestion (R2),"42,123,7",3,0.107675,0.002893,54.23,62.0,65.32,44.45,82.42,1499,600064,5337.3,"validation_manifest_v1 (75 scenarios, NOT held-out test)",Wave 2 PPO R2; 3/3 seeds feasible; validation manifest v1
+MaskablePPO,R3,SLA-Aware (R3),"42,123,7",3,0.153445,0.081666,54.8,66.87,65.32,43.59,78.35,1497,600064,5313.0,"validation_manifest_v1 (75 scenarios, NOT held-out test)",Wave 2 PPO R3; 3/3 seeds feasible; validation manifest v1
